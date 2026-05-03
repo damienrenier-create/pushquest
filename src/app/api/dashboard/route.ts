@@ -81,8 +81,13 @@ export async function GET(req: Request) {
         const fineDates = getDatesInRangeToToday(FINE_START_DATE).filter(d => d < today).slice(-7);
 
         for (const u of allUsers) {
+<<<<<<< Updated upstream
             if (u.nickname === 'modo') continue;
             const uLeague = (u as any).league || "POMPES";
+=======
+            const summary = sharedSummaries.find(s => s.id === u.id);
+            const uMaxSuccessStreak = summary?.maxSuccessStreak || 0;
+>>>>>>> Stashed changes
 
             for (const d of fineDates) {
                 const existingFine = u.fines?.find((f: any) => f.date === d);
@@ -172,6 +177,7 @@ export async function GET(req: Request) {
             const currentMedicalNote = u.medicalCertificates?.find((c: any) => today >= c.startDateISO && today <= c.endDateISO)?.note || null;
             const isVeteran = u.buyoutPaid;
 
+<<<<<<< Updated upstream
             const dates30 = getDatesInRangeToToday(startDate30).filter(d => d < today);
             let completeCount = 0;
             let currentStreak = 0;
@@ -199,6 +205,49 @@ export async function GET(req: Request) {
                     streakBroken = true;
                 }
             }
+=======
+            // --- ENRICHED METRICS FOR REGULARITY CYCLE ---
+            const todayISO = today;
+            const firstOfMonthISO = todayISO.substring(0, 8) + "01";
+            const registrationDateISO = formatDateISO(new Date(u.createdAt));
+
+            const datesGlobal = getDatesInRangeToToday(registrationDateISO).filter(d => d < todayISO);
+            const datesMonth = datesGlobal.filter(d => d >= firstOfMonthISO);
+            const dates30 = getDatesInRangeToToday(startDate30).filter(d => d < todayISO);
+
+            const calculatePeriodStats = (dates: string[]) => {
+                let complete = 0;
+                let currentStreak = 0;
+                let broken = false;
+                for (let i = dates.length - 1; i >= 0; i--) {
+                    const d = dates[i];
+                    const daySets = uSets.filter((s: any) => s.date === d);
+                    const dayTotal = daySets.reduce((sum: number, s: any) => sum + (s.exercise === "PLANK" ? Math.floor(s.reps / 5) : s.reps), 0);
+                    const req = getDailyTargetForUserOnDate(u, d);
+                    const isExcused = isVeteran || (u.medicalCertificates?.some((c: any) => d >= c.startDateISO && d <= c.endDateISO));
+                    const isComp = (dayTotal >= req) || isExcused;
+
+                    if (isComp) {
+                        complete++;
+                        if (!broken) currentStreak++;
+                    } else {
+                        broken = true;
+                    }
+                }
+                return {
+                    rate: dates.length > 0 ? (complete / dates.length) * 100 : 0,
+                    streak: currentStreak
+                };
+            };
+
+            const globalStats = calculatePeriodStats(datesGlobal);
+            const monthStats = calculatePeriodStats(datesMonth);
+            const last30Stats = calculatePeriodStats(dates30);
+
+            // Last Entry Timestamp
+            const lastSet = [...uSets].sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+            const lastEntryAt = lastSet ? lastSet.createdAt : null;
+>>>>>>> Stashed changes
 
             return {
                 id: u.id,
@@ -370,6 +419,16 @@ export async function GET(req: Request) {
         // Graphs (Simplified)
         const myDaily30 = getDatesInRangeToToday(startDate30).map(date => {
             const daySets = (currentUserLB?.sets || []).filter((s: any) => s.date === date);
+<<<<<<< Updated upstream
+=======
+            const total = daySets.reduce((sum: number, s: any) => sum + (s.exercise === "PLANK" ? Math.floor(s.reps / 5) : s.reps), 0);
+            const req = getDailyTargetForUserOnDate(currentUser, date);
+
+            // Exemption logic (consistent with fine calculation)
+            const isOnboardingExempt = currentUser.onboardingStartedAt && currentUserMaxStreak < 21;
+            const isExcused = isOnboardingExempt || currentUser.buyoutPaid || (currentUser.medicalCertificates?.some((c: any) => date >= c.startDateISO && date <= c.endDateISO));
+
+>>>>>>> Stashed changes
             return {
                 date,
                 pushups: daySets.filter((s: any) => s.exercise === "PUSHUP").reduce((sum: number, s: any) => (sum || 0) + (s.reps || 0), 0),
@@ -383,6 +442,16 @@ export async function GET(req: Request) {
         startDate365.setDate(startDate365.getDate() - 365);
         const myDaily365 = getDatesInRangeToToday(formatDateISO(startDate365)).map(date => {
             const daySets = (currentUserLB?.sets || []).filter((s: any) => s.date === date);
+<<<<<<< Updated upstream
+=======
+            const total = daySets.reduce((sum: number, s: any) => sum + (s.exercise === "PLANK" ? Math.floor(s.reps / 5) : s.reps), 0);
+            const req = getDailyTargetForUserOnDate(currentUser, date);
+
+            // Exemption logic (consistent with fine calculation)
+            const isOnboardingExempt = currentUser.onboardingStartedAt && currentUserMaxStreak < 21;
+            const isExcused = isOnboardingExempt || currentUser.buyoutPaid || (currentUser.medicalCertificates?.some((c: any) => date >= c.startDateISO && date <= c.endDateISO));
+
+>>>>>>> Stashed changes
             return {
                 date,
                 pushups: daySets.filter((s: any) => s.exercise === "PUSHUP").reduce((sum: number, s: any) => (sum || 0) + (s.reps || 0), 0),

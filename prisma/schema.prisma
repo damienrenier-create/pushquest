@@ -9,28 +9,31 @@ datasource db {
 }
 
 model User {
-  id        String      @id @default(cuid())
-  email     String      @unique
-  password  String
-  nickname  String      @unique
-  buyoutPaid Boolean    @default(false)
-  buyoutPaidAt DateTime?
-  featuredClaimsCount Int @default(0)
-  sets      ExerciseSet[]
-  fines     FineRecord[]
-  sallyUps  MonthlyChallengeEntry[]
-  badges    BadgeOwnership[]
-  eventsFrom BadgeEvent[] @relation("EventFrom")
-  eventsTo   BadgeEvent[] @relation("EventTo")
-  eventLikes BadgeEventLike[]
-  potEvents PotEvent[]
-  wallMessages WallMessage[]
-  statuses   UserStatus[]
-  statusLikes StatusLike[]
-  badgeLikes  BadgeLike[]
-  medicalCertificates MedicalCertificate[]
-  xpAdjustments XpAdjustment[]
+  id                    String                  @id @default(cuid())
+  email                 String                  @unique
+  password              String
+  nickname              String                  @unique
+  buyoutPaid            Boolean                 @default(false)
+  buyoutPaidAt          DateTime?
+  league                String                  @default("POMPES")
+  alterEgoId            String?                 @unique
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  featuredClaimsCount   Int                     @default(0)
+  image                 String?
+  onboardingStartedAt   DateTime?
+  eventsFrom            BadgeEvent[]            @relation("EventFrom")
+  eventsTo              BadgeEvent[]            @relation("EventTo")
+  eventLikes            BadgeEventLike[]
+  badgeLikes            BadgeLike[]
+  badges                BadgeOwnership[]
+  sets                  ExerciseSet[]
+  fines                 FineRecord[]
+  medicalCertificates   MedicalCertificate[]
+  sallyUps              MonthlyChallengeEntry[]
+  potEvents             PotEvent[]
   specialWorkoutEntries SpecialWorkoutEntry[]
+<<<<<<< Updated upstream
   league    String      @default("POMPES")
   image     String?     // URL to profile picture
   alterEgoId String?     @unique
@@ -41,9 +44,15 @@ model User {
   finesEnabledDate   String?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
+=======
+  statusLikes           StatusLike[]
+  alterEgo              User?                   @relation("AlterEgo", fields: [alterEgoId], references: [id])
+  originalProfile       User?                   @relation("AlterEgo")
+  statuses              UserStatus?
+  wallMessages          WallMessage[]
+  xpAdjustments         XpAdjustment[]
+>>>>>>> Stashed changes
 }
-
-// Existing tables ...
 
 model GlobalConfig {
   key       String   @id
@@ -54,38 +63,38 @@ model GlobalConfig {
 model ExerciseSet {
   id        String   @id @default(cuid())
   reps      Int
-  exercise  String   // "PUSHUP", "PULLUP", "SQUAT"
-  date      String   // YYYY-MM-DD
+  exercise  String
+  date      String
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, date])
   @@index([date, exercise])
 }
 
 model FineRecord {
-  id        String   @id @default(cuid())
-  amountEur Int      @default(2)
-  date      String   // YYYY-MM-DD
-  status    String   @default("unpaid") // "unpaid", "paid"
+  id        String    @id @default(cuid())
+  amountEur Int       @default(2)
+  date      String
+  status    String    @default("unpaid")
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   paidAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, date])
 }
 
 model MonthlyChallengeEntry {
   id        String   @id @default(cuid())
-  date      String   // YYYY-MM-DD (Last day of month)
+  date      String
   type      String   @default("SALLY_UP")
   seconds   Int
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, date, type])
 }
@@ -93,87 +102,87 @@ model MonthlyChallengeEntry {
 model MedicalCertificate {
   id              String   @id @default(cuid())
   userId          String
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   startDateISO    String
   endDateISO      String
   createdAt       DateTime @default(now())
-  createdMonthKey String   // YYYY-MM (unique per user/month)
+  createdMonthKey String
   note            String?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, createdMonthKey])
 }
 
 model PotEvent {
   id        String   @id @default(cuid())
-  type      String   // "BUYOUT"
+  type      String
   amountEur Int
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date      String   // YYYY-MM-DD
+  date      String
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model BadgeDefinition {
-  key           String   @id
-  name          String
-  description   String
-  isUnique      Boolean  @default(false)
-  isTransferable Boolean @default(true)
-  metricType    String   // "MAX_REPS", "BONUS_STREAK", "SERIES_COUNT", etc.
-  exerciseScope String   // "PUSHUPS", "PULLUPS", "SQUATS", "ALL"
-  threshold     Int?
-  seriesTarget  Int?
-  emoji         String   @default("🏅")
-  ownership     BadgeOwnership?
-  events        BadgeEvent[]
+  key            String          @id
+  name           String
+  description    String
+  isUnique       Boolean         @default(false)
+  isTransferable Boolean         @default(true)
+  metricType     String
+  exerciseScope  String
+  threshold      Int?
+  seriesTarget   Int?
+  emoji          String          @default("🏅")
+  events         BadgeEvent[]
+  ownership      BadgeOwnership?
 }
 
 model BadgeOwnership {
-  badgeKey      String   @id
-  badge         BadgeDefinition @relation(fields: [badgeKey], references: [key], onDelete: Cascade)
+  badgeKey      String          @id
   currentUserId String?
-  currentUser   User?    @relation(fields: [currentUserId], references: [id], onDelete: SetNull)
-  currentValue  Float    @default(0)
-  achievedAt    DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  locked        Boolean  @default(false)
+  currentValue  Float           @default(0)
+  achievedAt    DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  locked        Boolean         @default(false)
   likes         BadgeLike[]
+  badge         BadgeDefinition @relation(fields: [badgeKey], references: [key], onDelete: Cascade)
+  currentUser   User?           @relation(fields: [currentUserId], references: [id])
 }
 
 model BadgeLike {
-  id        String   @id @default(cuid())
+  id        String         @id @default(cuid())
   badgeKey  String
-  badge     BadgeOwnership @relation(fields: [badgeKey], references: [badgeKey], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime       @default(now())
+  badge     BadgeOwnership @relation(fields: [badgeKey], references: [badgeKey], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([badgeKey, userId])
 }
 
 model BadgeEvent {
-  id            String   @id @default(cuid())
+  id            String           @id @default(cuid())
   badgeKey      String
-  badge         BadgeDefinition @relation(fields: [badgeKey], references: [key], onDelete: Cascade)
   fromUserId    String?
-  fromUser      User?    @relation("EventFrom", fields: [fromUserId], references: [id], onDelete: SetNull)
   toUserId      String?
-  toUser        User?    @relation("EventTo", fields: [toUserId], references: [id], onDelete: SetNull)
-  eventType     String   // "CLAIM", "STEAL", "UNIQUE_AWARDED"
+  eventType     String
   previousValue Float?
   newValue      Float?
-  metadata      String?  // JSON string for additional info
+  metadata      String?
+  createdAt     DateTime         @default(now())
+  badge         BadgeDefinition  @relation(fields: [badgeKey], references: [key], onDelete: Cascade)
+  fromUser      User?            @relation("EventFrom", fields: [fromUserId], references: [id])
+  toUser        User?            @relation("EventTo", fields: [toUserId], references: [id])
   likes         BadgeEventLike[]
-  createdAt     DateTime @default(now())
 }
 
 model BadgeEventLike {
-  id        String   @id @default(cuid())
+  id        String     @id @default(cuid())
   eventId   String
-  event     BadgeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime   @default(now())
+  event     BadgeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, userId])
 }
@@ -182,57 +191,56 @@ model WallMessage {
   id        String   @id @default(cuid())
   content   String
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
 }
 
 model UserStatus {
-  id        String   @id @default(cuid())
+  id        String       @id @default(cuid())
   content   String
-  userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  userId    String       @unique
+  createdAt DateTime     @default(now())
   likes     StatusLike[]
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model StatusLike {
-  id        String   @id @default(cuid())
+  id        String     @id @default(cuid())
   statusId  String
-  status    UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  createdAt DateTime   @default(now())
+  status    UserStatus @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([statusId, userId])
 }
-
 
 model XpAdjustment {
   id        String   @id @default(cuid())
   amount    Int
   reason    String
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  date      String   // YYYY-MM-DD
+  date      String
   createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 model SpecialWorkoutEntry {
-  id              String   @id @default(cuid())
-  workoutId       String   // ID from specialWorkouts.ts
-  userId          String
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  data            Json     // { exercises: { burpees: 50, run_m: 1000 }, time_sec: 450 }
-  totalScore      Float?   // Calculated score for ranking if needed
-  completionTime  Int?     // Seconds
-  proofUrl        String?  // Optional link to photo/video proof
-  date            String   // YYYY-MM-DD
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default(cuid())
+  workoutId      String
+  userId         String
+  data           Json
+  totalScore     Float?
+  completionTime Int?
+  date           String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  proofUrl       String?
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, workoutId])
   @@index([workoutId, totalScore])
