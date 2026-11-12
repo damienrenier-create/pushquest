@@ -13,10 +13,10 @@
 //     un sauvage sur deux shiny jusqu'au premier capturé). Les CHARGES vivent dans cet état GLOBAL ; les POUVOIRS (soins,
 //     MINITEL, coups gratuits, frénésie) dorment sous les règles du run 3, comme les vœux — les captures garanties marchent
 //     partout. Vœu déjà ENTIER (MINITEL de Task1, soins de Gass) → 2 Pâtes de Luxe du Voleur à la place. Son mot explique tout.
-//   • CACHÉ : la cachette est re-tirée à CHAQUE ENTRÉE sur une carte du tirage, jamais la même deux fois de suite, et peut tomber
-//     sur une AUTRE carte (il n'est alors pas là). Cendreville d'abord ; dès la fuite du 3e vol, aussi la VILLE JAUNE ; dès celle
-//     du 6e, aussi la GROTTE GELÉE, la PLAGE et la PLAINE D'ENTRAÎNEMENT (une carte hors d'atteinte des badges du monde actif sort
-//     du tirage). Son mot ne dit plus où chercher à partir du 3e vol (Sartay : « Rien »). Retrouvé → « Ah !
+//   • CACHÉ : UNE cachette par vol, tirée une seule fois, et il n'en BOUGE PLUS tant qu'on ne l'y a pas trouvé (Sartay, 12/11/2026 ;
+//     avant, elle était re-tirée à chaque entrée sur une carte). Cendreville d'abord ; dès la fuite du 3e vol, aussi la VILLE JAUNE ;
+//     dès celle du 6e, aussi la GROTTE GELÉE, la PLAGE et la PLAINE D'ENTRAÎNEMENT (une carte hors d'atteinte des badges du monde
+//     actif sort du tirage). Son mot ne dit plus où chercher à partir du 3e vol (Sartay : « Rien »). Retrouvé → « Ah !
 //     tu m'as trouvé, zut… » → COMBAT contre les NÉMÉSIS du jour : le CONTRE de chaque Daemon de l'équipe telle qu'elle était À
 //     L'INSTANT du vol (comme le Défi Némésis : même niveau, mêmes IV, même entraînement), le Daemon VOLÉ en personne prenant la
 //     place de son propre contre. IA « hof » (la plus poussée). Défaite : il garde le Daemon (retentable, sans XP gardée).
@@ -161,12 +161,25 @@ export function thiefHideoutPool(thefts: number, badges: readonly string[]): Thi
     return out
 }
 const sameSpot = (a: ThiefSpot, b: ThiefSpot) => a.mapId === b.mapId && a.x === b.x && a.y === b.y
-/** Prochaine cachette : au hasard dans `pool` (une case = une chance : plus une carte en a, plus il y traîne), mais JAMAIS la
- *  même que la précédente (« il change de place à chaque entrée »). null si aucune cachette n'est en jeu. */
-export function nextThiefSpot(pool: readonly ThiefSpot[], prev: ThiefSpot | null, rand: number): ThiefSpot | null {
-    const r = Math.max(0, Math.min(0.999999, rand))
-    const choices = prev && pool.length > 1 ? pool.filter((s) => !sameSpot(s, prev)) : pool
-    return choices.length ? choices[Math.floor(r * choices.length)] : null
+const fnv1a = (key: string): number => {
+    let h = 2166136261
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619) >>> 0
+    return h
+}
+/** LA cachette du vol en cours (Sartay, 12/11/2026 : « quand le voleur est à un endroit, il ne bouge plus tant qu'on l'y a pas
+ *  trouvé ») : tirée UNE fois par vol, de façon déterministe (n° du vol + instant du vol + Daemon volé) → la même à chaque entrée,
+ *  après un rechargement et sur tous les appareils, sans rien ajouter à la save. Une case = une chance parmi TOUTES les cachettes
+ *  du vol (plus une carte en a, plus il risque d'y être) ; si la case tirée est sur une carte que les badges du monde actif
+ *  n'atteignent pas encore, repli déterministe sur une case atteignable. null : aucun vol en cours, ou aucune case atteignable. */
+export function thiefHideoutFor(s: ThiefState | null | undefined, badges: readonly string[]): ThiefSpot | null {
+    if (!s?.stolen) return null
+    const thefts = Math.max(1, s.thefts) // un vol en cours a toujours au moins Cendreville (save abîmée → jamais introuvable)
+    const reach = thiefHideoutPool(thefts, badges)
+    if (!reach.length) return null
+    const all = thiefHideoutPool(thefts, THIEF_HIDEOUT_POOLS.flatMap((p) => p.needs))
+    const key = `${thefts}|${s.stolenAt}|${s.stolen.uid}`
+    const pick = all[fnv1a(key) % all.length]
+    return reach.find((x) => sameSpot(x, pick)) ?? reach[fnv1a(`${key}|repli`) % reach.length]
 }
 
 /** Nom affiché d'un Daemon (surnom sinon espèce). */

@@ -20,7 +20,7 @@ import {
 import {
     THIEF_NPC_ID, THIEF_MAP_ID, THIEF_HOME, THIEF_HIDEOUT_POOLS, THIEF_SPRITE, THIEF_MAX_THEFTS, THIEF_LUXE_GIFT, THIEF_LUXE_ITEM_ID, THIEF_BALL_GIFT_ID,
     THIEF_STRANGER_NAME, THIEF_NOTHING_TEMPTING_LINES, type ThiefState, type ThiefSpot,
-    emptyThiefState, thiefDayKey, thiefCanStealToday, thiefGone, thiefEligibleVictims, stateAfterTheft, buildThiefTeam, nextThiefSpot, thiefHideoutPool, pickThiefVictim,
+    emptyThiefState, thiefDayKey, thiefCanStealToday, thiefGone, thiefEligibleVictims, stateAfterTheft, buildThiefTeam, thiefHideoutFor, thiefHideoutPool, pickThiefVictim,
     thiefHomeLines, thiefStoleLines, thiefFoundLines, thiefWinLines, thiefAnecdote, thiefMonName, THIEF_ALREADY_TODAY_LINES, THIEF_LONELY_LINES,
 } from "./thief"
 
@@ -153,20 +153,25 @@ describe("Voleur — état global (vol, instantané, cadeau du vol)", () => {
         expect(thiefGone({ ...emptyThiefState(), thefts: THIEF_MAX_THEFTS })).toBe(true)
         expect(thiefGone({ ...emptyThiefState(), thefts: THIEF_MAX_THEFTS, stolen: a })).toBe(false)
     })
-    it("cachette : toujours DIFFÉRENTE de la précédente, sur n'importe quelle carte du tirage ; au premier tirage, n'importe laquelle", () => {
+    it("cachette FIXE par vol (Sartay, 12/11/2026) : la même à chaque appel, une case du tirage du vol, repli si la carte est hors badges", () => {
         const key = (s: ThiefSpot | null) => (s ? `${s.mapId}:${s.x},${s.y}` : "∅")
-        for (const thefts of [1, 4, 9]) {
-            const pool = thiefHideoutPool(thefts, ["plante", "roche", "feu", "ancre", "elec", "eau"])
-            for (const prev of pool) {
-                const seen = new Set<string>()
-                for (let i = 0; i < 200; i++) { const s = nextThiefSpot(pool, prev, i / 200); expect(key(s)).not.toBe(key(prev)); seen.add(key(s)) }
-                expect(seen.size).toBe(pool.length - 1)
-            }
-            expect(new Set(Array.from({ length: 400 }, (_, i) => key(nextThiefSpot(pool, null, i / 400)))).size).toBe(pool.length)
-        }
-        expect(nextThiefSpot([], null, 0.5)).toBeNull()
-        const one = { mapId: THIEF_MAP_ID, x: 37, y: 27 }
-        expect(nextThiefSpot([one], one, 0.5)).toEqual(one) // une seule cachette : il y retourne
+        const all6 = ["plante", "roche", "feu", "ancre", "elec", "eau"]
+        const mon = createMonInstance("morrow", 77, { owned: true })
+        const st = (thefts: number, at: string): ThiefState => ({ ...emptyThiefState(), thefts, stolen: mon, stolenAt: at })
+        // Même vol → même case, toujours (aucun hasard : entrées, rechargements, appareils).
+        const a = thiefHideoutFor(st(8, "2026-11-11T14:09:01.886Z"), all6)
+        for (let i = 0; i < 20; i++) expect(key(thiefHideoutFor(st(8, "2026-11-11T14:09:01.886Z"), all6))).toBe(key(a))
+        expect(thiefHideoutPool(8, all6).some((s) => key(s) === key(a))).toBe(true)
+        // D'un vol à l'autre, la cachette change et couvre les 5 cartes du tirage.
+        const spots = new Set(Array.from({ length: 300 }, (_, i) => key(thiefHideoutFor(st(8, `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00.000Z`), all6))))
+        expect(spots.size).toBeGreaterThan(12)
+        expect(new Set([...spots].map((k) => k.split(":")[0])).size).toBe(5)
+        // Carte hors d'atteinte des badges → repli sur une case atteignable ; au 1er vol, Cendreville seulement.
+        for (let i = 0; i < 60; i++) expect(["yellow_cendreville", "yellow_entrance"]).toContain(thiefHideoutFor(st(8, `vol-${i}`), [])!.mapId)
+        for (let i = 0; i < 20; i++) expect(thiefHideoutFor(st(1, `vol-${i}`), all6)!.mapId).toBe(THIEF_MAP_ID)
+        // Aucun vol en cours → nulle part.
+        expect(thiefHideoutFor({ ...emptyThiefState(), thefts: 3 }, all6)).toBeNull()
+        expect(thiefHideoutFor(null, all6)).toBeNull()
     })
 })
 
@@ -312,13 +317,12 @@ describe("Voleur — dialogues et câblage", () => {
         expect(gs).toContain("void persistYellowSaveNow() // save IMMÉDIATE")
         expect(gs).toContain("const victims = thiefVictimsNow()")
         expect(gs).toContain("const victim = pickThiefVictim(victims, thiefDayKey(), th.thefts)")
-        // Cachette re-tirée à CHAQUE ENTRÉE sur une carte du tirage (Sartay, 31/10/2026 : « retirée à chaque entrée »), clé = la carte.
-        expect(gs).toContain("const pool = thiefMustStayHidden() ? [] : thiefHideoutPool(Math.max(1, th.thefts), getPlayerSave().badges)")
-        expect(gs).toContain("if (curMap !== thiefDrawMap && pool.some((s) => s.mapId === curMap)) { thiefSpot = nextThiefSpot(pool, thiefLastSpot, Math.random()); thiefLastSpot = thiefSpot; thiefDrawMap = curMap }")
-        expect(gs).toContain("if (spot && pool.some((s) => s.mapId === spot.mapId && s.x === spot.x && s.y === spot.y)) {") // jamais une cachette d'un autre tirage
+        // UNE cachette par vol, qui ne bouge plus tant qu'on ne l'y a pas trouvé (Sartay, 12/11/2026) : plus aucun re-tirage à l'entrée.
+        expect(gs).toContain("const spot = thiefMustStayHidden() ? null : thiefHideoutFor(th, getPlayerSave().badges)")
+        expect(gs).not.toContain("thiefDrawMap")
+        expect(gs).not.toContain("nextThiefSpot")
         expect(gs).toContain("id: THIEF_NPC_ID, name: THIEF_NAME, mapId: spot.mapId")
         expect(gs).toContain("startTrainerBattle(team, buildThiefTeam(th), seed, { trainerId: THIEF_TRAINER_ID, reward: 0, aiLevel: \"hof\" })")
-        expect((gs.match(/thiefDrawMap = ""/g) ?? []).length).toBeGreaterThanOrEqual(4)
         expect(gs).not.toContain("thiefSpotIdx")
         // Les baladeurs de la Ville Jaune (Sage, Fashion Victim) ne se posent jamais sur une cachette ni sur une case d'où on lui parle.
         expect(gs).toContain("const occupied = [[KEY_GUARD_POS.x, KEY_GUARD_POS.y] as const, ...fixedNpcs, ...thiefSpots, ...extraOccupied]")

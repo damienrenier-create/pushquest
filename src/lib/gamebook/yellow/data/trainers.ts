@@ -850,6 +850,7 @@ export const TRAINERS: TrainerData[] = [
             "Écoute… l'autre nuit, je venais JUSTE de croiser une créature à DEUX TÊTES — une de ces bêtes FUSIONNÉES qui rôdent dans les galeries.",
             "J'ai aussitôt posé une Repousse pour ne plus tomber sur AUCUN autre sauvage, et dans la foulée j'ai descendu une échelle… et IL était là, devant moi. Un Daemon que je n'avais JAMAIS vu. Indescriptible.",
             "Tout ça en pleine NUIT, bien sûr. Le jour, tu peux toujours chercher…",
+            "Ah, et d'après les anciens, il ne se montre qu'à ceux qui ont été SACRÉS à la LIGUE DE FUSION. Sans ce sacre, l'échelle te dépose simplement à l'étage d'en dessous.",
         ],
     },
 

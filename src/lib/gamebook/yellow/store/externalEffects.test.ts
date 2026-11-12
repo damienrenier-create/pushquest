@@ -16,6 +16,20 @@ import { shinyFrenzyActive, shinyFrenzyChance } from "../data/shinyFrenzy"
 
 const setup = (markers: string[] = []) => { hydratePlayer({ reps: 100, repsCap: 5000, repsBankedTotal: 0, defeatedTrainers: markers, items: {}, geniePaid: [] }); setActiveWorld("live") }
 
+describe("ukognofy_retry : rendre une tentative d'Ukognofy (Kingme, 12/11/2026)", () => {
+    it("retire le DERNIER marqueur d'échec, rien d'autre ; sans échec, rien ne change", () => {
+        setup(["grotte_entered", "ukognofy_fail_1", "ukognofy_fail_2", "y_pnj4_grotte_b2f"])
+        expect(applyExternalEffects(JSON.stringify([{ kind: "ukognofy_retry", tag: "test-retry-1" }]))).toBe(true)
+        expect(getPlayer().defeatedTrainers).toEqual(["grotte_entered", "ukognofy_fail_1", "y_pnj4_grotte_b2f"])
+        setup(["ukognofy_fail_1"])
+        expect(applyExternalEffects(JSON.stringify([{ kind: "ukognofy_retry", tag: "test-retry-2" }]))).toBe(true)
+        expect(getPlayer().defeatedTrainers).toEqual([])
+        setup(["grotte_entered"])
+        expect(applyExternalEffects(JSON.stringify([{ kind: "ukognofy_retry", tag: "test-retry-3" }]))).toBe(true)
+        expect(getPlayer().defeatedTrainers).toEqual(["grotte_entered"])
+    })
+})
+
 describe("acquittement : seulement si TOUT est reconnu", () => {
     it("un lot entièrement connu → true", () => {
         setup([CASINO_RESTRICTED_MARKER])

@@ -1776,6 +1776,13 @@ function runGenieEffect(e: GenieEffect): boolean {
         case "guaranteed_captures": setGenieCatchCharges(Math.max(0, amt)); return true                       // vœu « 5 Balls qui ne ratent jamais » (Kingme, 26/10/2026) : N prochains lancers garantis
         case "wild_heal": if (!st.defeatedTrainers.includes(WILD_HEAL_MARKER)) st = { ...st, defeatedTrainers: [...st.defeatedTrainers, WILD_HEAL_MARKER] }; return true // vœu de Gass (27/10/2026) : soin après chaque combat SAUVAGE gagné
         case "minitel_unlock": if (!st.defeatedTrainers.includes(MINITEL_UNLOCK_MARKER)) st = { ...st, defeatedTrainers: [...st.defeatedTrainers, MINITEL_UNLOCK_MARKER] }; return true // vœu « équipe de 7 » (Task1) : débloque l'appel MINITEL (renfort 7e à la chute du dernier)
+        case "ukognofy_retry": { // RENDRE des tentatives d'UKOGNOFY (12/11/2026 : Kingme en avait brûlé une sans Fusio-Ball, avant que la
+            //   chambre n'exige la Ligue de Fusion) : retire les `amount` (défaut 1) DERNIERS marqueurs d'échec du monde actif. Aucun
+            //   échec à rendre → rien ne change (lot appliqué quand même : il n'y avait rien à rendre).
+            const fails = st.defeatedTrainers.filter((m) => /^ukognofy_fail_\d+$/.test(m)).sort().reverse().slice(0, Math.max(1, amt || 1))
+            if (fails.length) st = { ...st, defeatedTrainers: st.defeatedTrainers.filter((m) => !fails.includes(m)) }
+            return true
+        }
         default: return false                                                                              // type non géré → non appliqué
     }
 }

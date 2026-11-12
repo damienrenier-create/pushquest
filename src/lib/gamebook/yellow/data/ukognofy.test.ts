@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest"
+import fs from "node:fs"
+import path from "node:path"
 import { buildUkognofy, ukognofyFailCount, isUkognofyGone, nextUkognofyFailMarker, isUkognofyNight, UKOGNOFY_ID, UKOGNOFY_CAUGHT_MARKER, UKOGNOFY_FAIL_MARKERS, ukognofyRemainingTries, ukognofyWarnLines, UKOGNOFY_NPC_ID, UKOGNOFY_NPC_POS, UKOGNOFY_CHAMBER_MAP } from "./ukognofy"
 import { getSpecies } from "./species"
 import { getMove } from "./moves"
@@ -69,6 +71,18 @@ describe("Ukognofy — légendaire (Goshendofy+Ukognos)", () => {
         // le choix APPROCHER / RESSORTIR est explicite
         const warn = ukognofyWarnLines(2).join(" ")
         expect(warn.includes("APPROCHE") && warn.includes("RESSORS")).toBe(true)
+    })
+
+    it("pas de chambre avant la Ligue de Fusion (bronze) tant qu'il n'est pas capturé : sans Fusio-Ball, chaque visite brûlait une tentative (Sartay, 12/11/2026)", () => {
+        const gs = fs.readFileSync(path.join(process.cwd(), "src/lib/gamebook/yellow/store/gameStore.ts"), "utf8")
+        const i = gs.indexOf('if (targetMapId.startsWith("yellow_grotte_nexus") && ukognofyChainArmed && isUkognofyNight()')
+        expect(i).toBeGreaterThan(0)
+        const cond = gs.slice(i, gs.indexOf("targetMapId = UKOGNOFY_CHAMBER_MAP", i))
+        expect(cond).toContain("&& (isFusionChampion((m) => isTrainerDefeated(m)) || isTrainerDefeated(UKOGNOFY_CAUGHT_MARKER))")
+        // L'explorateur de la Grotte B2F, qui résume les conditions, le dit aussi.
+        const tr = fs.readFileSync(path.join(process.cwd(), "src/lib/gamebook/yellow/data/trainers.ts"), "utf8")
+        const pnj4 = tr.slice(tr.indexOf('id: "y_pnj4_grotte_b2f"'), tr.indexOf("=== ARÈNE PLANTE"))
+        expect(pnj4).toContain("SACRÉS à la LIGUE DE FUSION")
     })
 
     it("PNJ de la chambre (bump-to-fight 2ᵉ visite) enregistré sur la map du sanctuaire", () => {

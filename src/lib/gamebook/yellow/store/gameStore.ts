@@ -92,7 +92,7 @@ import { PNJ6_NPC_ID, PNJ6_TRAINER_ID, PNJ6_NAME, PNJ6_INTRO_LINES, PNJ6_NO_TEAM
 import { ORFEVRE_NPC_ID, ORFEVRE_TRAINER_ID, ORFEVRE_NAME, ORFEVRE_SPRITE, ORFEVRE_INTRO_LINES, ORFEVRE_NO_TEAM_LINES, ORFEVRE_ALREADY_TODAY_LINES, ORFEVRE_DONE_LINES, ORFEVRE_ARRIVAL_LINES, ORFEVRE_DAY_PREFIX, orfevreDayMarker, orfevreDone, buildOrfevreTeam } from "../data/orfevre"
 import { RUN3_VETERAN_NPC_ID, RUN3_VETERAN_NAME, RUN3_VETERAN_MAP_ID, RUN3_VETERAN_POS, RUN3_VETERAN_SPRITE, RUN3_VETERAN_LINES } from "../data/run3Veteran"
 import { CONTEUR_NPC_ID, CONTEUR_NAME, CONTEUR_MAP_ID, CONTEUR_POS, CONTEUR_SPRITES, CONTEUR_LEGEND, conteurRun, conteurLines } from "../data/legendTeller"
-import { THIEF_NPC_ID, THIEF_TRAINER_ID, THIEF_NAME, THIEF_STRANGER_NAME, THIEF_MAP_ID, THIEF_HOME, THIEF_HIDEOUT_POOLS, THIEF_FAKE_FAREWELL, THIEF_COMEBACK_LINES, THIEF_SPRITE, THIEF_ALREADY_TODAY_LINES, THIEF_LONELY_LINES, THIEF_NOTHING_TEMPTING_LINES, thiefDayKey, thiefGone, nextThiefSpot, thiefHideoutPool, type ThiefSpot, pickThiefVictim, thiefMonName, thiefAnecdote, thiefHomeLines, thiefStoleLines, thiefFoundLines, thiefNoTeamLines, buildThiefTeam } from "../data/thief"
+import { THIEF_NPC_ID, THIEF_TRAINER_ID, THIEF_NAME, THIEF_STRANGER_NAME, THIEF_MAP_ID, THIEF_HOME, THIEF_HIDEOUT_POOLS, THIEF_FAKE_FAREWELL, THIEF_COMEBACK_LINES, THIEF_SPRITE, THIEF_ALREADY_TODAY_LINES, THIEF_LONELY_LINES, THIEF_NOTHING_TEMPTING_LINES, thiefDayKey, thiefGone, thiefHideoutFor, pickThiefVictim, thiefMonName, thiefAnecdote, thiefHomeLines, thiefStoleLines, thiefFoundLines, thiefNoTeamLines, buildThiefTeam } from "../data/thief"
 import { PNJ10_NPC_ID, PNJ10_TRAINER_ID, PNJ10_MAP_ID, PNJ10_NAME, PNJ10_INTRO_LINES, PNJ10_NO_TEAM_LINES, PNJ10_VICTORY_LINES, buildPnj10Team, inPnj10Block, isPnj10ClearedThisVisit, resetPnj10Visit } from "../data/pnj10"
 import { buildUkognofy, isUkognofyGone, isUkognofyNight, UKOGNOFY_CHAMBER_MAP, UKOGNOFY_NPC_ID, UKOGNOFY_NPC_POS, UKOGNOFY_CAUGHT_MARKER, ukognofyFailCount, ukognofyRemainingTries, ukognofyWarnLines, UKOGNOFY_INTRO_LINES, UKOGNOFY_NO_TEAM_LINES, UKOGNOFY_VOLATILISED_LINES, UKOGNOFY_GONE_LINES } from "../data/ukognofy"
 import { CHEN_LAB_LINES, LAB_ASSISTANT_LINES, LAB_ASSISTANT_LINES_NGPLUS, LAB_ASSISTANT_LINES_RUN3, CHEN_ABANDON_OFFER_LINES, CHEN_ABANDON_OFFER_LINES_FUN, CHEN_FUN_GIFT_REMINDER_LINE, chenLabRoute, CHEN_RUN3_TEASER_LINES, CHEN_RUN3_EVOLVE_LINES, CHEN_FUN_GIFT_REPS, CHEN_FUN_GIFT_LINES, CHEN_FUN_GIFT_DONE_LINES, CHEN_FUN_GIFT_OFFER_LINES, CHEN_FUN_GIFT_ENOUGH_LINES } from "../data/labDialogues"
@@ -341,21 +341,14 @@ export function activeNpcs() {
     if (getActiveWorld() !== "replay") {
         const th = getThief()
         if (th.stolen) {
-            // Tirage à L'ENTRÉE d'une carte du tirage (Cendreville ; + Ville Jaune dès la fuite du 3e vol ; + Grotte Gelée, Plage,
-            //   plaine d'entraînement dès celle du 6e — badges du monde actif). Une case = une chance : le tirage peut tomber sur une
-            //   AUTRE carte, il n'est alors pas ici (on retente à la prochaine entrée). Jamais pendant un intérieur (Centre,
-            //   boutique…) : la cachette deviendrait la « précédente » sans avoir été vue (revue du 27/10/2026). La carte du tirage
-            //   sert de clé : une pose de carte qui n'a pas remis `thiefDrawMap` à zéro (passage d'ACE…) re-tire quand même.
+            // UNE cachette par vol, qui ne bouge plus tant qu'on ne l'y a pas trouvé (Sartay, 12/11/2026) : thiefHideoutFor la tire
+            //   de façon déterministe depuis le vol lui-même (Cendreville ; + Ville Jaune dès la fuite du 3e vol ; + Grotte Gelée,
+            //   Plage, plaine d'entraînement dès celle du 6e — badges du monde actif) → même case à chaque entrée, après un
+            //   rechargement, sur tous les appareils. Calculée depuis l'état du moment : jamais la cachette d'un autre vol ou profil.
             //   ⚠️ Monde encore JETABLE (run 2 dans sa fenêtre d'abandon, run 3 sans badge) : il ne s'y montre pas — le Daemon
             //   récupéré disparaîtrait avec le monde (thiefMustStayHidden).
-            //   La cachette montrée doit appartenir au tirage DU MOMENT (vol en cours, badges, monde) : une cachette tirée pour un
-            //   autre profil ou un autre vol, restée en mémoire, n'est jamais affichée (revue du 31/10/2026). Compteur ≥ 1 : un vol en
-            //   cours a toujours au moins Cendreville (save abîmée → jamais un Daemon introuvable).
-            const curMap = useGameStore.getState().map?.id ?? ""
-            const pool = thiefMustStayHidden() ? [] : thiefHideoutPool(Math.max(1, th.thefts), getPlayerSave().badges)
-            if (curMap !== thiefDrawMap && pool.some((s) => s.mapId === curMap)) { thiefSpot = nextThiefSpot(pool, thiefLastSpot, Math.random()); thiefLastSpot = thiefSpot; thiefDrawMap = curMap }
-            const spot = thiefSpot
-            if (spot && pool.some((s) => s.mapId === spot.mapId && s.x === spot.x && s.y === spot.y)) {
+            const spot = thiefMustStayHidden() ? null : thiefHideoutFor(th, getPlayerSave().badges)
+            if (spot) {
                 list = [...list, {
                     id: THIEF_NPC_ID, name: THIEF_NAME, mapId: spot.mapId, kind: "static", interaction: "interactive",
                     sprite: { emoji: "🥷", color: "#3a2a5a" }, gen3: { url: THIEF_SPRITE }, initialX: spot.x, initialY: spot.y,
@@ -623,12 +616,8 @@ let galijahStepsLeft = -1
 //   page n'est pas rechargée → le PNJ reste atteignable), re-tiré au prochain chargement → « pop à différents endroits ».
 const DAEMO_SPOTS: ReadonlyArray<readonly [number, number]> = [[26, 15], [8, 17], [17, 29], [36, 4], [22, 2], [7, 8], [30, 29]]
 let daemoSpotIdx = -1
-// 🥷 LE VOLEUR : sa CACHETTE, re-tirée à CHAQUE ENTRÉE sur une carte du tirage (setMap / warp / téléport remettent
-//   `thiefDrawMap` à "") → il change de place tant qu'on ne l'a pas retrouvé, et peut tomber sur une AUTRE carte (il n'est alors
-//   pas là). `thiefVictimUid` = la cible choisie à l'ouverture de son dialogue chez lui (le vol est COMMIS à la fermeture).
-let thiefDrawMap = "" // carte pour laquelle la cachette a été tirée ("" = à tirer à la prochaine carte du tirage)
-let thiefSpot: ThiefSpot | null = null // la cachette tirée (sur cette carte ou une autre)
-let thiefLastSpot: ThiefSpot | null = null // dernière cachette tirée → la suivante est toujours DIFFÉRENTE (nextThiefSpot)
+// 🥷 LE VOLEUR : `thiefVictimUid` = la cible choisie à l'ouverture de son dialogue chez lui (le vol est COMMIS à la fermeture).
+//   Sa cachette n'est pas un état d'ici : elle se déduit du vol en cours (thiefHideoutFor).
 let thiefVictimUid = ""
 // VIEUX SAGE SAIYAN : spot tiré au hasard parmi TOUTES les cases marchables ATTEIGNABLES de Ville Jaune (BFS depuis un
 //   spot central connu → jamais dans une poche isolée ; hautes herbes exclues pour ne pas déclencher de rencontre à ses
@@ -1559,7 +1548,6 @@ function finishTheft(): ActiveDialogue | null {
     thiefVictimUid = ""
     const theft = uid ? commitTheft(uid) : null
     if (!theft) return null
-    thiefDrawMap = "" // il file se cacher : cachette tirée tout de suite (la carte affichée est Cendreville)
     void persistYellowSaveNow() // save IMMÉDIATE : un rechargement de page ne doit pas pouvoir annuler le vol
     return { npcId: THIEF_NPC_ID, npcName: THIEF_NAME, lineIndex: 0, lines: thiefStoleLines(thiefMonName(theft.stolen), theft.gift) }
 }
@@ -2241,9 +2229,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
             //   → exclut d'office l'échelle de SORTIE et celle du DÔME, qui pointent hors Grotte) → la descente mène à
             //   la CHAMBRE du légendaire au lieu de l'étage. Consomme la chaîne.
             //   • `team.some(currentHp > 0)` : redirect ⟺ une rencontre pourra avoir lieu — jamais de chambre « à vide ».
+            //   • Ligue de Fusion gagnée (palier bronze, isFusionChampion) tant qu'il n'est pas capturé : la Fusio-Ball, seule Ball
+            //     qui le capture, ne s'obtient qu'à partir de là. Avant, chaque rencontre brûlait une des 3 tentatives sans aucune
+            //     chance de capture (Sartay, 12/11/2026, après Kingme).
             //   STRICT (choix de Sartay) : PAS de garde Fusio-Ball → sans Ball la 1ʳᵉ rencontre brûle quand même une
             //   tentative. Le filet arrive à la 2ᵉ visite : avertissement + demi-tour possible (cf. arrivée + PNJ Ukognofy).
             if (targetMapId.startsWith("yellow_grotte_nexus") && ukognofyChainArmed && isUkognofyNight()
+                && (isFusionChampion((m) => isTrainerDefeated(m)) || isTrainerDefeated(UKOGNOFY_CAUGHT_MARKER))
                 && getPlayerSave().team.some((m) => m.level >= 100)
                 && getPlayerSave().team.some((m) => m.currentHp > 0)
                 // ✨ CAPTURÉ → la chambre RESTE ouverte (même rituel) : L'ORFÈVRE y a pris la place du légendaire (26/10/2026).
@@ -2289,7 +2281,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
                 //   le joueur APPROCHE le PNJ pour combattre (pressA) ou RESSORT par l'échelle sans risquer de tentative.
                 const enteringUkognofyChamber = targetMapId === UKOGNOFY_CHAMBER_MAP
                 if (enteringUkognofyChamber) ukognofyChamberFought = false // reset par visite
-                thiefDrawMap = "" // 🥷 le Voleur change de cachette à chaque entrée sur une carte
                 // ÎLE ÉMERAUDE — présage « quelque chose de puissant… mais pas maintenant » quand Galijah ne peut PAS
                 //   apparaître (Pokédex < 150, OU déjà apparu et < 200). Pas capturé (sinon plus de présage). On entre
                 //   quand même (fillers + baie palmier accessibles).
@@ -3728,7 +3719,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
         // Tout setMap hors chambre CASSE la chaîne Ukognofy (couvre « QUITTER LA GROTTE » et les warps dev B1F/B2F ;
         // la redirection légitime vers la chambre ne passe JAMAIS par setMap mais par la transition inline `move`).
         if (mapId !== UKOGNOFY_CHAMBER_MAP) ukognofyChainArmed = false
-        thiefDrawMap = "" // 🥷 nouvelle cachette à chaque entrée sur une carte
         if (mapId === "yellow_entrance") { sageSpotIdx = -1; fashionSpot = null; fashionSpriteIdx = -1 } // SAGE + FASHION VICTIM : re-tirent leur spot (+ look) à CHAQUE entrée à Ville Jaune → ils bougent d'une visite à l'autre
         const player = createInitialPlayer(mapId, spawnX, spawnY)
         set({ map, player, dialogue: null, fishing: null }) // fishing null : garde-fou anti-session-bloquée à la transition de carte
@@ -3744,7 +3734,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ? { mapId: "yellow_cendreville", x: 19, y: 25 }
             : { mapId: YELLOW_ENTRANCE_MAP_ID, x: 26, y: 27 }
         ukognofyChainArmed = false
-        thiefDrawMap = "" // 🥷 téléportation = entrée sur une carte → nouvelle cachette
         set({ map, player, dialogue: null, interiorReturn, fishing: null }) // fishing null : garde-fou anti-session-bloquée au téléport
         saveNow(player) // transition de map → persistance immédiate (cohérent avec setMap)
     },
