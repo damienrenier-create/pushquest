@@ -21,6 +21,11 @@ describe("épilogue Ligue de Fusion", () => {
         expect(get({ ...base, shinyCount: 1 }, "SHINY").done).toBe(true)
         expect(get({ ...base, domeChampionships: 3 }, "Dôme").done).toBe(true)
     })
+    it("Ukognofy : l'indice désigne la Ball des fusions, plus « la plus rare des Balls » (Zyran y a perdu sa Super Méga, 17/11/2026)", () => {
+        const hint = get(base, "UKOGNOFY").hint
+        expect(hint).not.toContain("la plus rare des Balls")
+        expect(hint).toContain("Ball forgée pour les chimères")
+    })
     it("Acte III : teasers SANS SPOILER — pas de recette exacte pour les secrets", () => {
         const q = fusionEpilogueQuests(base)
         const banned = ["21h", "niv 100", "Draconarque", "Mégalithe", "150 espèces", "1 sur 512", "1/512"]

@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest"
+import fs from "node:fs"
+import path from "node:path"
 import { HELD_ITEMS, heldStatMult, heldOutgoingDmgMult, heldIncomingDmgMult, heldEffect, consumeHeldConsumable } from "./heldItems"
 import { buildFusion, disposeFusion } from "./fusionMon"
 import { createMonInstance } from "../battle/factory"
@@ -8,6 +10,30 @@ import { createMonInstance } from "../battle/factory"
 const all = Object.values(HELD_ITEMS)
 const lefto = all.find((i) => i.leftoversFrac)!            // Restes (leftoversFrac 16)
 const boost = all.find((i) => i.typeBoost && !i.species)!  // objet de type (+10 %, sans verrou d'espèce)
+
+describe("Atelier de fusion : les objets hérités sont affichés (Zyran, 17/11/2026)", () => {
+    it("chaque fusion montre l'objet tenu de ses deux parents (baies comprises), la pièce de l'Artisane, ou le mode d'emploi", () => {
+        const src = fs.readFileSync(path.join(process.cwd(), "src/app/gamebook/yellow/YellowDevClient.tsx"), "utf8")
+        const i = src.indexOf("🎒 OBJETS HÉRITÉS (Sartay, 17/11/2026)")
+        expect(i).toBeGreaterThan(0)
+        // …dans la boucle des fusions de l'ATELIER (et pas ailleurs).
+        expect(src.lastIndexOf("💻 ATELIER DE FUSION", i)).toBeGreaterThan(0)
+        const block = src.slice(i, i + 3000)
+        expect(block).toContain("const forged = equippedCraftedItem(m.uid)")
+        expect(block).toContain(`forged.stat === "eva"`)
+        expect(block).toContain("const it = getHeldItem(m.heldItem)")
+        expect(block).toContain("🎒 Aucun objet hérité — équipe ses parents (fiche du Daemon → 🎒 Objet tenu)")
+    })
+    it("les baies sont des objets tenus : la fiche les trouve, la fusion les hérite", () => {
+        const berry = Object.values(HELD_ITEMS).find((h) => h.category === "baie")!
+        expect(berry).toBeDefined()
+        const a = createMonInstance("tonytony", 50), b = createMonInstance("cryotyran", 50)
+        a.heldItem = berry.id
+        const f = buildFusion(a, b)
+        expect(f.instance.heldItem).toBe(berry.id)
+        disposeFusion(f.speciesId)
+    })
+})
 
 describe("Objets tenus — fusion à 2 objets", () => {
     it("PARITÉ : 1 seul objet = comportement inchangé", () => {

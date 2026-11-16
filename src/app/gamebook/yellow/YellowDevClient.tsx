@@ -4216,6 +4216,29 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                                     </div>
                                                 )}
                                                 {prev && <div style={{ fontSize: 10, opacity: 0.8, marginTop: 3, fontVariantNumeric: "tabular-nums" }}>PV{prev.stats.hp} · At{prev.stats.atk} · Df{prev.stats.def} · Sp{prev.stats.spc} · Vi{prev.stats.spe}</div>}
+                                                {/* 🎒 OBJETS HÉRITÉS (Sartay, 17/11/2026) : la fusion porte l'objet tenu de CHACUN de ses deux parents, baies
+                                                    comprises (fusionParentFromInstance → heldItem + heldItem2). Une pièce de l'Artisane est déjà fondue dans
+                                                    ses stats (parentStatsWithSignature), SAUF l'Esquive qui ne passe pas. Zyran croyait que seuls les Maîtres
+                                                    de la Ligue pouvaient donner des baies : on le montre ici, avec le mode d'emploi. */}
+                                                {a && b && (() => {
+                                                    const held = [a, b].map((m) => {
+                                                        const forged = equippedCraftedItem(m.uid)
+                                                        if (forged) return forged.stat === "eva"
+                                                            ? `⚒️ ${forged.name} (${displayName(m)} · l'Esquive ne passe pas)`
+                                                            : `⚒️ ${forged.name} (${displayName(m)} · déjà dans les stats)`
+                                                        if (!m.heldItem) return null
+                                                        const it = getHeldItem(m.heldItem)
+                                                        return `${it?.emoji ?? "🎒"} ${it?.name ?? m.heldItem} (${displayName(m)})`
+                                                    })
+                                                    const shown = held.filter((x): x is string => x !== null)
+                                                    return (
+                                                        <div style={{ fontSize: 10, opacity: 0.8, marginTop: 2 }}>
+                                                            {shown.length === 0
+                                                                ? "🎒 Aucun objet hérité — équipe ses parents (fiche du Daemon → 🎒 Objet tenu) : la fusion porte l'objet de chacun."
+                                                                : `🎒 ${shown.join(" + ")}${shown.length < 2 ? " · 1 place libre (fiche du parent → 🎒 Objet tenu)" : ""}`}
+                                                        </div>
+                                                    )
+                                                })()}
                                                 {prev && a && b && (() => {
                                                     const ordered = reorderToStored(prev.moves, getFusionMoves(a.speciesId, b.speciesId))
                                                     const editing = fusionMoveEdit?.aId === a.speciesId && fusionMoveEdit?.bId === b.speciesId

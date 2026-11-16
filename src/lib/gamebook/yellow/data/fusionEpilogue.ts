@@ -42,7 +42,7 @@ const mk = (i: EpilogueQuestInput, id: string) => i.markers.includes(id)
 export function fusionEpilogueQuests(i: EpilogueQuestInput): EpilogueQuest[] {
     return [
         { icon: "🐉", label: "Capturer UKOGNOFY, la fusion légendaire", done: mk(i, "ukognofy_caught"),
-          hint: "On murmure qu'une présence colossale sommeille au plus profond du Nexus, et qu'elle ne se montre qu'à la nuit noire — à qui a suivi la piste d'une chimère sauvage. Seule la plus rare des Balls pourrait la retenir…" },
+          hint: "On murmure qu'une présence colossale sommeille au plus profond du Nexus, et qu'elle ne se montre qu'à la nuit noire — à qui a suivi la piste d'une chimère sauvage. Seule une Ball forgée pour les chimères pourrait la retenir…" },
         { icon: "🥈", label: "Décrocher le palier ARGENT de la Ligue de Fusion", done: mk(i, "fusleague_argent"),
           hint: "Le Bronze n'était qu'une mise en bouche. Le Conseil de la Chimère te réclame à nouveau, plus aiguisé. Reviens leur montrer que tu as grandi." },
         { icon: "🥇", label: "Décrocher le palier OR de la Ligue de Fusion", done: mk(i, "fusleague_or"),
