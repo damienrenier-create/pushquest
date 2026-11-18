@@ -51,13 +51,45 @@ export function computeStat(base: number, iv: number, level: number, ev = 0): nu
     return Math.floor(((2 * base + iv + evStatBonus(ev)) * level) / 100) + 5
 }
 
+/** ARTISANE — stats qu'une pièce peut booster ICI. L'Esquive (eva) n'est pas une base-stat : accuracy.ts. Une stat inconnue
+ *  (donnée corrompue) ne fait rien. */
+const PIECE_BASE_STATS: ReadonlySet<string> = new Set(["hp", "atk", "def", "spe", "spc"])
+
+type PieceSlots = Pick<MonInstance, "signatureItem" | "signatureItem2"> & { sigActive?: boolean; sigActive2?: boolean }
+
+/** ARTISANE (Sartay, 18/11/2026) — multiplie dans `mult` l'effet des pièces de l'instance : pièce 1 (signatureItem, drapeau
+ *  sigActive) puis pièce 2 (signatureItem2, drapeau sigActive2 — fusions). PV : TOUJOURS actifs ; atk/def/spe/spc : seulement
+ *  si le tirage du tour l'a allumée (posé par le moteur) ; Esquive : jamais ici. Deux pièces de la même stat se MULTIPLIENT,
+ *  comme deux objets tenus. Renvoie true si une pièce au moins compte (false : `mult` intact, cas des combats sans pièce). */
+function applyPieceMults(mult: Partial<Record<StatKey, number>>, inst: PieceSlots): boolean {
+    let any = false
+    const one = (p: MonInstance["signatureItem"], on: boolean | undefined) => {
+        if (!p || !PIECE_BASE_STATS.has(p.stat) || (p.stat !== "hp" && on !== true)) return
+        const k = p.stat as StatKey
+        mult[k] = (mult[k] ?? 1) * (1 + p.pct / 100)
+        any = true
+    }
+    one(inst.signatureItem, inst.sigActive)
+    one(inst.signatureItem2, inst.sigActive2)
+    return any
+}
+
 /** Les 5 stats absolues : Gen-1 (base+IV) + EV (⌊EV/4⌋, plafonné) + bonus Saiyan (à plat). */
 export function fullStats(
-    inst: Pick<MonInstance, "level" | "ivs" | "allocated" | "ev" | "shiny" | "frozenStats" | "signatureItem"> & { speciesId?: string; heldItem?: string; heldItem2?: string; sigActive?: boolean },
+    inst: Pick<MonInstance, "level" | "ivs" | "allocated" | "ev" | "shiny" | "frozenStats" | "signatureItem" | "signatureItem2"> & { speciesId?: string; heldItem?: string; heldItem2?: string; sigActive?: boolean; sigActive2?: boolean },
     species: SpeciesData,
 ): Record<StatKey, number> {
-    // STATS FIGÉES (Hall of Fame) : le champion combat avec ses stats EXACTES du sacre — aucun recalcul.
-    if (inst.frozenStats) return { ...inst.frozenStats }
+    // STATS FIGÉES (Hall of Fame, fusions) : le champion combat avec ses stats EXACTES du sacre — aucun recalcul (ni shiny ni
+    //   objet tenu : inchangé). ARTISANE (Sartay, 18/11/2026) : les stats figées ne contiennent JAMAIS de pièce → la ou les
+    //   pièces portées s'appliquent PAR-DESSUS (PV toujours, le reste si actif ce tour), arrondi à l'entier inférieur.
+    if (inst.frozenStats) {
+        const out = { ...inst.frozenStats }
+        if (inst.signatureItem || inst.signatureItem2) {
+            const pm: Partial<Record<StatKey, number>> = {}
+            if (applyPieceMults(pm, inst)) for (const k of Object.keys(pm) as StatKey[]) out[k] = Math.floor(out[k] * (pm[k] ?? 1))
+        }
+        return out
+    }
     const lv = inst.level
     const a = inst.allocated ?? {}
     const e = inst.ev ?? {}
@@ -71,11 +103,8 @@ export function fullStats(
     if (tsm !== 1) hm.spe = (hm.spe ?? 1) * tsm
     // ARTISANE — objet signature : PV TOUJOURS actif (per-combat) ; atk/def/spe/spc seulement si `sigActive` (jet PAR
     // TOUR, posé par le moteur). L'esquive (eva) n'est pas une base-stat → gérée dans accuracy.ts (incomingAccMult).
-    const sig = inst.signatureItem
-    if (sig && sig.stat !== "eva" && (sig.stat === "hp" || inst.sigActive === true)) {
-        const k = sig.stat as StatKey
-        hm[k] = (hm[k] ?? 1) * (1 + sig.pct / 100)
-    }
+    // (Sartay, 18/11/2026) + la 2e pièce d'une fusion (signatureItem2 / sigActive2), multipliée comme un 2e objet tenu.
+    applyPieceMults(hm, inst)
     const it = (n: number, k: StatKey) => sh(Math.floor(n * (hm[k] ?? 1)))
     const base = effectiveBaseStats(species, lv) // 🌸 épanouissement tardif compris (Florapanthe, niveau après niveau dès le 60)
     return {

@@ -6,7 +6,8 @@
 //
 // Pourquoi c'est faisable sans rien stocker de neuf : le payload d'un sacre (FusionChampionMon) est déjà
 // COMPLET — nom, sprite (URL Blob), types, niveau, stats EXACTES du sacre, 4 attaques, et les 2 espèces
-// parentes. On n'a donc besoin ni des parents réels du joueur, ni de recalculer une fusion : on ré-enregistre
+// parentes (+ depuis le 18/11/2026 les pièces de l'Artisane portées, reposées par-dessus les stats). On n'a
+// donc besoin ni des parents réels du joueur, ni de recalculer une fusion : on ré-enregistre
 // une espèce ÉPHÉMÈRE à partir de la photo, exactement comme le Hall of Fame le fait pour l'affichage.
 //
 // MODULE PUR côté calcul (classement, BST) → testable sans store ni réseau. Seul buildPlatineRoomTeam touche
@@ -21,6 +22,8 @@ import { getMove, getMoveByName } from "./moves"
 import { specialFusionForIds, recoloredMoveTypes } from "./fusionSpecies"
 import { MISSINGNO_SPRITE } from "./fusionSprite"
 import type { BuiltFusion } from "./fusionMon"
+import { sanitizePiece, type PieceData } from "./artisane"
+import { fullStats } from "../battle/stats"
 
 /** Un sacre OR gravé au serveur, tel que le renvoie /api/gamebook/yellow/fusion-hall-of-fame. */
 export interface PlatineChampion {
@@ -193,6 +196,15 @@ export function buildPlatineRoomTeam(champion: PlatineChampion, roomKey: string)
         if (items[0]) instance.heldItem = items[0]
         if (items[1]) instance.heldItem2 = items[1]
         if (m.shiny) instance.shiny = true
+        // PIÈCES DE L'ARTISANE de la photo (Sartay, 18/11/2026) : reposées sur l'instance, BORNÉES (I4 — copie venue du serveur),
+        //   PAR-DESSUS les stats figées (elles, génétiques : I2) → tirées à chaque tour comme chez le champion. PV courants = PV
+        //   max réel, pièce PV comprise. Photo sans pièce (sacres d'avant) : rien ne change.
+        const pieces = [sanitizePiece(m.signatureItem), sanitizePiece(m.signatureItem2)].filter((p): p is PieceData => !!p)
+        if (pieces[0]) {
+            instance.signatureItem = pieces[0]
+            if (pieces[1]) instance.signatureItem2 = pieces[1]
+            instance.currentHp = fullStats(instance, species[species.length - 1]).hp // = l'espèce éphémère poussée juste au-dessus
+        }
         // FusionResult SYNTHÉTIQUE : on n'a pas refait de fusion, on rejoue une photo — mais le reste du moteur
         //   (nom affiché, démontage, journalisation) attend cette forme. La TRANSMUTATION, elle, est bien
         //   rejouée (cf. roomMoveTypes) : les ids d'attaques gravés ne suffisent pas, leur type joué non plus.

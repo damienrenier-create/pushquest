@@ -11,7 +11,7 @@ import { POKE_TYPES } from "../battle/types"
 import { emptyLabDefi, clampTicketValue, TICKET_QUEUE_MAX, ROULETTE_CLAIMED_MAX, BLESSING_QUEUE_MAX, type LabDefiState, type LabDefiKind, type LabActiveDefi } from "../data/labDefis"
 import { emptyFunDefis, parseFunDefis, type FunDefisState } from "../data/funDefis"
 import { isHeldItem } from "../data/heldItems"
-import { CRAFT_STATS, type CraftStat, type CraftedItem } from "../data/artisane"
+import { sanitizePiece, type CraftedItem, type PieceData } from "../data/artisane"
 import { isPlausibleStoredDaemon, type StoredCustomDaemon } from "../create/customSpecies"
 import { parsePcBoxes, pcLiveUids, type PcBoxes } from "../data/pcBoxes"
 import { THIEF_MAX_THEFTS, THIEF_LOOT_CATCHES, THIEF_LOOT_HEALS, THIEF_LOOT_MINITEL, THIEF_LOOT_FREE_FIGHTS, THIEF_FRENZY_CAPTURES } from "../data/thiefLimits"
@@ -344,6 +344,9 @@ export interface YellowSave {
     craftsUsed?: number
     /** ARTISANE — « forge prête » (GLOBAL) : posée à la victoire de Ligue, consommée au craft. Optionnel/additif. */
     craftReady?: boolean
+    /** ARTISANE — Ligue de Fusion bronze déjà vaincue par le profil, dans n'importe quel monde (plafond à vie 12 au lieu de 6).
+     *  GLOBAL comme craftsUsed (Sartay, 18/11/2026). Optionnel/additif. */
+    craftBronzeBeaten?: boolean
     /** LIGUE DE FUSION — MÉGAMONARX inclus dans l'équipe (per-run). Optionnel/additif. */
     megaInLigue?: boolean
     /** OBJETS TENUS ENNEMIS — date (YYYY-MM-DD) de la DERNIÈRE tentative de Ligue de Fusion : sert la règle « baies
@@ -372,10 +375,16 @@ export interface ChampionMon {
     nickname?: string
     level: number
     shiny?: boolean
-    /** Stats finales calculées au sacre (hp/atk/def/spe/spc). */
+    /** Stats finales calculées au sacre (hp/atk/def/spe/spc). Depuis le 18/11/2026 : SANS la pièce de l'Artisane (cf. signatureItem). */
     stats: { hp: number; atk: number; def: number; spe: number; spc: number }
     /** Noms d'affichage des attaques (jusqu'à 4). */
     moves: string[]
+    /** PIÈCE DE L'ARTISANE portée au jour du gel (Sartay, 18/11/2026) : la copie jouée par l'IA (Hall of Fame de la Ligue,
+     *  champions d'arène, fantômes du run 2, double de la Salle dorée) la tire à chaque tour, comme l'original. Les `stats`
+     *  restent SANS pièce (I2) : championToInstance la repose sur l'instance et fullStats l'applique par-dessus. Bornée au gel,
+     *  à la relecture de save (parseChampionMon) et à la reconstruction (championToInstance : copie venue du serveur).
+     *  Optionnelle : les équipes déjà gravées n'en ont pas et restent telles quelles. */
+    signatureItem?: PieceData
 }
 
 /** Run de champion : l'équipe sacrée + les meilleurs moments de la Ligue. Runtime (déclenche le Hall of Fame). */
@@ -405,6 +414,12 @@ export interface FusionChampionMon {
     items?: string[]
     /** Fusion DORÉE (2 parents chromatiques) : sinon le souvenir perd ses couleurs. */
     shiny?: boolean
+    /** PIÈCES DE L'ARTISANE portées par la chimère au jour du sacre (Sartay, 18/11/2026) : celle du 1er parent porteur, puis
+     *  celle du 2e. Bornées (sanitizePiece) à la photo, à l'écriture serveur (sanitizeThroneTeam) et à la reconstruction
+     *  (buildPlatineRoomTeam), qui les repose sur l'instance (signatureItem / signatureItem2) PAR-DESSUS les `stats`, elles
+     *  toujours génétiques (sans pièce). Optionnelles : les sacres déjà gravés n'en ont pas et restent tels quels. */
+    signatureItem?: PieceData
+    signatureItem2?: PieceData
 }
 
 // v2 (2026-06) : NERF ACE — migration one-time qui remet le CLIQUET d'ACE à zéro (acePeakLevel +
@@ -515,6 +530,17 @@ function parseMon(raw: unknown): MonInstance | null {
         tradeState: o.tradeState === "listed" ? "listed" : undefined,
         tradeListingId: o.tradeState === "listed" && typeof o.tradeListingId === "string" && o.tradeListingId ? o.tradeListingId : undefined,
     }
+}
+
+/** REFLET DE LA LIGUE DE FUSION (Sartay, 18/11/2026) — un parent du roster GELÉ au sacre (fusionChampionRoster) garde sa pièce
+ *  de l'Artisane à travers la sauvegarde, BORNÉE (I4). Sans elle, ton reflet rechargé un autre jour t'affrontait sans tes
+ *  pièces. Pour CETTE collection seulement : sur team/pc, parseMon l'ignore (le sac fait foi, la normalisation la repose). Un
+ *  roster gelé sans pièce reste sans pièce ; jamais de signatureItem2 (un parent est un Daemon normal). */
+function parseFrozenFusionParent(raw: unknown): MonInstance | null {
+    const m = parseMon(raw)
+    if (!m) return null
+    const piece = sanitizePiece((raw as Record<string, unknown>).signatureItem)
+    return piece ? { ...m, signatureItem: piece } : m
 }
 
 /** 🥷 VOLEUR — parse défensif de l'état global (cf. data/thief.ThiefState). Daemon volé et instantané passent par parseMon
@@ -797,6 +823,7 @@ function parseChampionMon(raw: unknown): ChampionMon | null {
     if (typeof o.speciesId !== "string" || typeof o.level !== "number") return null
     const s = (o.stats ?? {}) as Record<string, unknown>
     const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? Math.max(1, Math.floor(v)) : 1)
+    const piece = sanitizePiece(o.signatureItem) // ARTISANE (Sartay, 18/11/2026) : pièce du double bornée (I4) ; sans pièce → aucune clé
     return {
         speciesId: o.speciesId,
         nickname: typeof o.nickname === "string" ? o.nickname : undefined,
@@ -804,6 +831,7 @@ function parseChampionMon(raw: unknown): ChampionMon | null {
         shiny: o.shiny === true ? true : undefined,
         stats: { hp: num(s.hp), atk: num(s.atk), def: num(s.def), spe: num(s.spe), spc: num(s.spc) },
         moves: Array.isArray(o.moves) ? (o.moves as unknown[]).filter((m): m is string => typeof m === "string").slice(0, 4) : [],
+        ...(piece ? { signatureItem: piece } : {}),
     }
 }
 
@@ -820,7 +848,9 @@ function parseNestedWorld(raw: unknown): YellowSave | null {
     return parseSave(raw, true)
 }
 
-/** ARTISANE — sanitize la liste d'objets signature (défensif : une entrée cassée est ignorée, jamais bloquante). */
+/** ARTISANE — sanitize la liste d'objets signature (défensif : une entrée cassée est ignorée, jamais bloquante).
+ *  (Sartay, 18/11/2026) Bornes I4 via sanitizePiece : pct entier ramené dans [10, 40], précision entière dans [20, 100], pièce PV
+ *  à 100 % (avant : pct non plafonné → une Esquive ≥ 100 % rendait son porteur intouchable). Stat inconnue → entrée ignorée. */
 function sanitizeCraftedItems(raw: unknown): CraftedItem[] | undefined {
     if (!Array.isArray(raw)) return undefined
     const out: CraftedItem[] = []
@@ -828,15 +858,17 @@ function sanitizeCraftedItems(raw: unknown): CraftedItem[] | undefined {
         if (!it || typeof it !== "object") continue
         const o = it as Record<string, unknown>
         if (typeof o.id !== "string" || typeof o.name !== "string" || typeof o.boundUid !== "string") continue
-        if (typeof o.stat !== "string" || !CRAFT_STATS.includes(o.stat as CraftStat)) continue
+        const piece = sanitizePiece(o)
+        if (!piece) continue
         out.push({
-            id: o.id, name: o.name, stat: o.stat as CraftStat,
-            pct: typeof o.pct === "number" ? Math.max(0, Math.floor(o.pct)) : 0,
-            precision: typeof o.precision === "number" ? Math.max(0, Math.min(100, Math.floor(o.precision))) : 100,
+            id: o.id, name: o.name, stat: piece.stat,
+            pct: piece.pct,
+            precision: piece.precision,
             boundUid: o.boundUid,
             boundName: typeof o.boundName === "string" ? o.boundName : "",
             boundSpeciesId: typeof o.boundSpeciesId === "string" ? o.boundSpeciesId : "",
             equipped: o.equipped === true,
+            ...(o.traded === true ? { traded: true } : {}), // (Sartay, 18/11/2026) reçue avec son Daemon : hors compteur à vie
         })
     }
     return out.length ? out : undefined
@@ -1116,6 +1148,7 @@ export function parseSave(raw: unknown, nested = false): YellowSave {
         craftedItems: sanitizeCraftedItems(o.craftedItems),
         craftsUsed: typeof o.craftsUsed === "number" ? Math.max(0, Math.floor(o.craftsUsed)) : undefined,
         craftReady: o.craftReady === true ? true : undefined,
+        craftBronzeBeaten: o.craftBronzeBeaten === true ? true : undefined, // ARTISANE (Sartay, 18/11/2026) : plafond 12 global au profil
         megaInLigue: o.megaInLigue === true ? true : undefined,
         fusionLeagueTryDate: typeof o.fusionLeagueTryDate === "string" ? o.fusionLeagueTryDate : undefined,
         fusionChampionAvatar: o.fusionChampionAvatar && typeof o.fusionChampionAvatar === "object" && !Array.isArray(o.fusionChampionAvatar)
@@ -1124,7 +1157,7 @@ export function parseSave(raw: unknown, nested = false): YellowSave {
         fusionChampionRoster: o.fusionChampionRoster && typeof o.fusionChampionRoster === "object" && !Array.isArray(o.fusionChampionRoster)
             ? Object.fromEntries(Object.entries(o.fusionChampionRoster as Record<string, unknown>)
                 .filter(([, v]) => Array.isArray(v))
-                .map(([k, v]) => [k, (v as unknown[]).map(parseMon).filter((m): m is MonInstance => m !== null).slice(0, 12)]))
+                .map(([k, v]) => [k, (v as unknown[]).map(parseFrozenFusionParent).filter((m): m is MonInstance => m !== null).slice(0, 12)]))
             : undefined,
     }
 }
@@ -1139,6 +1172,7 @@ export function toMonInstance(m: MonInstance & { stages?: unknown; volatiles?: u
         shinyKoLeft: m.shinyKoLeft && m.shinyKoLeft > 0 ? m.shinyKoLeft : undefined, // shiny EPHEMERE : persiste a chaque fin de combat
         growthMult: m.growthMult && m.growthMult > 0 ? m.growthMult : undefined, // courbe d'XP forcée (cadeau « lent ») — persistée
         heldItem: m.heldItem,
+        // (Sartay, 18/11/2026) PAS de signatureItem ici, volontairement : transitoire, le store le repose depuis le sac (I1).
         pendingMoves: m.pendingMoves && m.pendingMoves.length ? [...m.pendingMoves] : undefined,
         statPoints: m.statPoints && m.statPoints > 0 ? m.statPoints : undefined,
         allocated: m.allocated && Object.keys(m.allocated).length ? { ...m.allocated } : undefined,

@@ -30,6 +30,7 @@ import { getMove } from "../data/moves"
 import { createMonInstance } from "../battle/factory"
 import { fullStats } from "../battle/stats"
 import type { MonInstance, SpeciesData, StatKey } from "../battle/types"
+import { sanitizePiece } from "../data/artisane"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Le vocabulaire de la recette
@@ -324,11 +325,15 @@ function repsCapFor(run: RunTarget, badgeCount: number): number {
     return 1000 + badgeCount * BADGE_REPS_CAP_BONUS
 }
 
-/** Fige une équipe façon Hall of Fame (adversaire du combat de fin de Ligue en run 2). */
+/** Fige une équipe façon Hall of Fame (adversaire du combat de fin de Ligue en run 2).
+ *  ARTISANE (Sartay, 18/11/2026) — même règle que battleStore.freezeTeam (I2) : stats calculées SANS AUCUNE pièce, puis la pièce
+ *  portée par le Daemon attachée à part, bornée. Daemon sans pièce : gel identique à avant. */
 export function freezeChampionTeam(team: MonInstance[]): ChampionMon[] {
     return team.map((m) => {
         const sp = getSpecies(m.speciesId)
-        const st = sp ? fullStats(m, sp) : ({ hp: 1, atk: 1, def: 1, spe: 1, spc: 1 } as Record<StatKey, number>)
+        const bare = { ...m, signatureItem: undefined, signatureItem2: undefined, sigActive: undefined, sigActive2: undefined }
+        const st = sp ? fullStats(bare, sp) : ({ hp: 1, atk: 1, def: 1, spe: 1, spc: 1 } as Record<StatKey, number>)
+        const piece = sanitizePiece(m.signatureItem)
         return {
             speciesId: m.speciesId,
             nickname: m.nickname,
@@ -336,6 +341,7 @@ export function freezeChampionTeam(team: MonInstance[]): ChampionMon[] {
             shiny: m.shiny ? true : undefined,
             stats: { hp: st.hp, atk: st.atk, def: st.def, spe: st.spe, spc: st.spc },
             moves: m.moves.map((mv) => getMove(mv.moveId)?.name ?? mv.moveId).slice(0, 4),
+            ...(piece ? { signatureItem: piece } : {}),
         }
     })
 }

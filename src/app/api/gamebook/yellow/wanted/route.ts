@@ -9,12 +9,17 @@
 //   • Le vendeur qui accepte utilise le montant DÉJÀ bloqué → sûr même si l'acheteur est hors-ligne.
 //
 // Gaté `(prisma as any).*` → compile avant db:push, neutre tant que les tables n'existent pas.
+//
+// ARTISANE (Sartay, 18/11/2026, D3) — la pièce PART AVEC SON DAEMON : offerWanted reçoit `{ mon, piece }` ; le snapshot gardé
+//   (monJson) = le Daemon sans aucun champ de pièce + sa pièce BORNÉE (packTradedMon), livré tel quel à l'acheteur. Le vendeur
+//   la perd à la vente conclue (sa livraison removeUid → removeTradedMon), jamais à une annulation.
 
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
 import { isNexusYellowEnabled } from "@/lib/gamebook/yellow/featureFlag"
+import { packTradedMon } from "@/lib/gamebook/yellow/data/artisane"
 
 export const dynamic = "force-dynamic"
 const MAX_WANTED = 3
@@ -110,7 +115,7 @@ export async function POST(req: NextRequest) {
             if (!wanted) return NextResponse.json({ ok: false, reason: "gone" }, { status: 200 })
             if (wanted.ownerId === auth.userId) return NextResponse.json({ error: "Own wanted" }, { status: 400 })
             const price = posInt(body.price ?? wanted.price)
-            const offer = await O.create({ data: { wantedId: wanted.id, buyerId: wanted.ownerId, buyerNickname: wanted.ownerNickname, sellerId: auth.userId, sellerNickname: auth.nickname, monJson: body.mon, sellerUid: body.mon.uid, priceKind: wanted.priceKind, price, lastBy: "seller", escrowedByBuyer: 0 } })
+            const offer = await O.create({ data: { wantedId: wanted.id, buyerId: wanted.ownerId, buyerNickname: wanted.ownerNickname, sellerId: auth.userId, sellerNickname: auth.nickname, monJson: packTradedMon(body.mon, body.piece), sellerUid: body.mon.uid, priceKind: wanted.priceKind, price, lastBy: "seller", escrowedByBuyer: 0 } })
             return NextResponse.json({ ok: true, offer })
         }
 

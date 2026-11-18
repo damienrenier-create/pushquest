@@ -16,7 +16,7 @@ import { freshShinyFrenzy, onShinyCaptured, SHINY_FRENZY_DEFAULT_HOURS, SHINY_FR
 import { freshShopSurtax, shopSurtaxMult, surtaxedPrice, type ShopSurtaxState } from "../data/shopSurtax"
 import { cashAllowanceLeft, settleDailyCashout, openCashDay } from "../poker/cashGame"
 import { NEMESIS_ARMED_MARKER, NEMESIS_DONE_MARKER, nemesisRewardBlockedMarker } from "../data/nemesisChallenge"
-import { LEAGUE_PLUS3_MARKER } from "../data/fusionLeague"
+import { LEAGUE_PLUS3_MARKER, FUSION_TIER_MARKER } from "../data/fusionLeague"
 import { clanOfSpecies, type ClanKey } from "../data/clans"
 import { type CustomSpec, type StoredCustomDaemon, buildCustomSpecies, buildNemesis, customStarterSpeciesId, customLineageBaseId } from "../create/customSpecies"
 import { existingNemesisBase } from "../create/nemesisArchitect"
@@ -26,7 +26,7 @@ import { leagueFusionSpecies } from "../data/leagueFusionDex"
 import { getGauntletTeam } from "./fusionGauntlet" // LEAF (types only) — pas de cycle. Fallback de gel du roster reflet.
 import { BADGE_REPS, BADGE_REPS_DAILY_CAP } from "../data/run1Badges"
 import { getEvoSpriteFromMemory } from "../data/fusionSpriteRegistry"
-import { craftLifetimeCap, dedupeCraftedItemIds, uniqueCraftedItemId, craftsUsedFloor, type CraftStat, type CraftedItem } from "../data/artisane"
+import { craftLifetimeCap, dedupeCraftedItemIds, uniqueCraftedItemId, craftsUsedFloor, sanitizePiece, effectivePiece, sanitizeTradePiece, equippedCraftedItemOf, withoutPieceFields, tradePayload, unpackTradedMon, type CraftStat, type CraftedItem, type TradePiece } from "../data/artisane"
 import { FISHING_ROD_ITEM_ID } from "../data/fishing"
 import { LAMP_ITEM_ID, genieFxMarker, genieExtMarker, isGeniePaidMarker, isGenieInFlightMarker, isNemesisSealMarker, isKnownGenieEffectKind, GENIE_PERSISTENT_EFFECT_KINDS } from "../data/genieLamp"
 import { pcLiveUids, prunePcBoxes, createBox, renameBox, deleteBox, assignBox, newPcBoxId, type PcBoxes } from "../data/pcBoxes"
@@ -331,6 +331,11 @@ interface PlayerState {
     /** ARTISANE — « forge prête » : posée à TRUE à chaque victoire de Ligue (arène/fusion), consommée (FALSE) au craft.
      *  Le 1er craft est déverrouillé par le simple statut de champion (grandfathering). GLOBAL (réconcilié). Additif. */
     craftReady?: boolean
+    /** ARTISANE — Ligue de Fusion BRONZE déjà vaincue par ce PROFIL, dans n'importe lequel de ses mondes (Sartay, 18/11/2026) :
+     *  plafond à vie 12 au lieu de 6. GLOBAL comme le compteur qu'il plafonne : reporté au run 2, au run 3, au rejeu et à la
+     *  remise à zéro, repris à chaque bascule de monde, reconstitué au chargement depuis tous les mondes. Avant, seul le monde
+     *  actif comptait : un bronze bouclé au run 1 laissait le run 2 à « 9/6 ». Optionnel/additif → save-safe. */
+    craftBronzeBeaten?: boolean
     /** LIGUE DE FUSION — inclure MÉGAMONARX (stade ULTIME, « fruit de fusion ») dans l'équipe (1 slot, MAX 1).
      *  PER-RUN (reset avec le roster de fusion, par omission). Optionnel/additif → save-safe. */
     megaInLigue?: boolean
@@ -373,7 +378,12 @@ export function emptyDomeStats(): DomeStats { return { wins: 0, losses: 0, daemo
 let st: PlayerState = { team: [], pc: [], items: {}, domeChampionships: 0, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: false, pokerFirstGameDone: false, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: false, pastaGodGift: false, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: null, introSeen: false, sbireDefeatsToday: 0, capturesToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: [], clansEverJoined: [], ngplusStartedAt: undefined, playtimeMs: 0, leaguePotions: 0, ngplusUsed: false, run3Used: false, ngplusMaitreBeaten: false, run3StarterBase: "", run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
 const listeners = new Set<() => void>()
 
-function emit() { for (const l of listeners) l() }
+// ARTISANE — invariant I1 (Sartay, 18/11/2026) : avant de prévenir les abonnés, l'équipe et le PC repassent par la normalisation
+//   des pièces (idempotente, stable, mémoïsée) → TOUTE écriture du store (fin de combat solo/PvP, setTeam, captures, échanges,
+//   évolutions, PC…) ressort avec la pièce du sac reposée sur son Daemon. Cf. normalizePieces.
+/** Dernier triplet (équipe, PC, sac de pièces) déjà normalisé : mêmes références → rien à refaire (coût nul). */
+let pieceNormMemo: { team: MonInstance[]; pc: MonInstance[]; items: CraftedItem[] | undefined } | null = null
+function emit() { st = normalizePieces(st); for (const l of listeners) l() }
 
 export function subscribePlayer(l: () => void): () => void {
     listeners.add(l)
@@ -787,6 +797,7 @@ export function hydratePlayer(p: Partial<PlayerState>) {
         craftedItems: "craftedItems" in p ? p.craftedItems : st.craftedItems,
         craftsUsed: "craftsUsed" in p ? p.craftsUsed : st.craftsUsed,
         craftReady: "craftReady" in p ? p.craftReady : st.craftReady,
+        craftBronzeBeaten: "craftBronzeBeaten" in p ? p.craftBronzeBeaten : st.craftBronzeBeaten,
         megaInLigue: "megaInLigue" in p ? p.megaInLigue : st.megaInLigue,
         fusionLeagueTryDate: "fusionLeagueTryDate" in p ? p.fusionLeagueTryDate : st.fusionLeagueTryDate,
         fusionChampionRoster: "fusionChampionRoster" in p ? p.fusionChampionRoster : st.fusionChampionRoster,
@@ -797,18 +808,28 @@ export function hydratePlayer(p: Partial<PlayerState>) {
     //   (1) ids DÉDOUBLONNÉS (collision `sig_0_…` → (dés)équiper touchait la mauvaise pièce) ; (2) compteur à vie jamais
     //   inférieur au nb de pièces (compteur perdu → verrou « rebattre une Ligue » et plafond inopérants) ; (3) règle
     //   « 1 seul objet » : un porteur de pièce ÉQUIPÉE qui tient encore un objet classique le rend au sac.
+    //   (4) (Sartay, 18/11/2026) UNE SEULE pièce équipée par uid : la plus récente (la dernière du tableau) ; les autres
+    //   passent à equipped:false, RIEN n'est supprimé (2e forge d'avant le correctif : l'ancienne agissait à sa place).
     //   Idempotent → l'état guéri part au prochain autosave.
     if (st.craftedItems?.length) {
-        const items = dedupeCraftedItemIds(st.craftedItems)
-        const equippedUids = new Set(items.filter((c) => c.equipped).map((c) => c.boundUid))
+        const deduped = dedupeCraftedItemIds(st.craftedItems)
+        const lastEquipped = new Map<string, number>()
+        deduped.forEach((c, i) => { if (c.equipped) lastEquipped.set(c.boundUid, i) })
+        const items = deduped.map((c, i) => (c.equipped && lastEquipped.get(c.boundUid) !== i ? { ...c, equipped: false } : c))
+        const equippedUids = new Set(lastEquipped.keys())
         const bag = { ...st.items }
         const strip = (m: MonInstance): MonInstance => {
             if (!m.heldItem || !equippedUids.has(m.uid)) return m
             bag[m.heldItem] = (bag[m.heldItem] ?? 0) + 1
             return { ...m, heldItem: undefined }
         }
-        st = { ...st, craftedItems: items, craftsUsed: craftsUsedFloor(st.craftsUsed, items), items: bag, team: st.team.map((m) => monWithSig(strip(m), items)), pc: st.pc.map((m) => monWithSig(strip(m), items)) }
+        st = { ...st, craftedItems: items, craftsUsed: craftsUsedFloor(st.craftsUsed, items), items: bag, team: st.team.map(strip), pc: st.pc.map(strip) }
     }
+    // ARTISANE (Sartay, 18/11/2026) — pièces reposées depuis le sac (I1), puis PV courants PLAFONNÉS au PV max réel (pièce
+    //   comprise) : corrige les « 427/305 » hérités (pièce PV perdue en fin de combat ou retirée sans re-plafonner). Ne soigne rien.
+    st = normalizePieces(st)
+    const team = mapStable(st.team, capHpToMax), pc = mapStable(st.pc, capHpToMax)
+    if (team !== st.team || pc !== st.pc) st = { ...st, team, pc }
     emit()
 }
 
@@ -868,7 +889,8 @@ export function recordHhCollectorWin(teamSpectreSpecies: string[]): { wins: numb
 
 /** LIGUE : marque le joueur CHAMPION du Nexus (après avoir battu LE MAÎTRE). Idempotent. */
 export function setChampion() {
-    if (st.isChampion) return
+    // ARTISANE (Sartay, 18/11/2026) : battre le Maître RÉARME la forge même quand on est déjà champion (rebattre la Ligue).
+    if (st.isChampion) { rearmCraftForge(); return }
     // BADGE « Ligue 6-shiny » : figé au sacre si l'équipe compte 6 Daemons TOUS shiny (l'équipe peut changer après).
     const sixShiny = st.team.length === 6 && st.team.every((m) => m.shiny === true)
     // ARTISANE : devenir champion ARME la forge (craftReady) → autorise un craft. Consommé à chaque objet forgé.
@@ -1165,7 +1187,9 @@ export function resetForIntro() {
     activeWorld = "live" // un reset volontaire repart sur le monde d'origine (le NG+ éventuel est effacé par saveManager)
     // 🧾 SURTAXE de la boutique (contrepartie DATÉE d'un vœu) : reportée telle quelle, comme au run 2 — un rejeu ne l'efface pas
     //   (28/10/2026). Le run 3 (concours scellé) ne la reçoit pas : aucun vœu n'y joue, ni faveur ni contrepartie.
-    st = { thief: st.thief ?? null, team: [], pc: [], items: {}, domeChampionships: 0, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: false, pokerFirstGameDone: false, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: false, pastaGodGift: false, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: false, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, clansEverJoined: [], ngplusStartedAt: undefined, playtimeMs: 0, leaguePotions: 0, ngplusUsed: false, run3Used: false, ngplusMaitreBeaten: false, run3StarterBase: "", ngplusStarterBase: st.ngplusStarterBase, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, shopSurtax: st.shopSurtax, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
+    // ARTISANE (Sartay, 18/11/2026) : compteur de forges À VIE, forge armée et bronze vaincu (plafond 12) suivent le joueur
+    //   (comme customDaemons) ; les pièces, elles, restent au monde qui les a forgées.
+    st = { thief: st.thief ?? null, team: [], pc: [], items: {}, domeChampionships: 0, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: false, pokerFirstGameDone: false, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: false, pastaGodGift: false, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: false, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, craftsUsed: st.craftsUsed, craftReady: st.craftReady, craftBronzeBeaten: craftFusionBronzeBeaten() || undefined, clansEverJoined: [], ngplusStartedAt: undefined, playtimeMs: 0, leaguePotions: 0, ngplusUsed: false, run3Used: false, ngplusMaitreBeaten: false, run3StarterBase: "", ngplusStarterBase: st.ngplusStarterBase, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, shopSurtax: st.shopSurtax, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
     syncSealsToWorld() // ⛓️ « plus jamais » : les sceaux du compte valent aussi dans ce monde neuf (rejeu du run 1, remise à zéro)
     emit()
 }
@@ -1226,8 +1250,10 @@ export function fixNgplusFusioBalls(items: Record<string, number>): Record<strin
  *  Les OBJETS CROSS-RUN (lampe/canne) sont reportés depuis le run précédent (carryCrossRunItems). */
 export function startNgPlusWorld(starter: MonInstance) {
     const carriedItems = carryCrossRunItems(st.items) // AVANT réassignation de st (= sac du run live)
+    // ARTISANE (Sartay, 18/11/2026) : craftsUsed (à vie) + craftReady (forge armée) + craftBronzeBeaten (plafond 12) reportés,
+    //   comme customDaemons.
 
-    st = { thief: st.thief ?? null, team: [starter], pc: [], items: carriedItems, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: true, pokerFirstGameDone: st.pokerFirstGameDone, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: true, pastaGodGift: true, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: true, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, clansEverJoined: st.clansEverJoined ?? [], ngplusStartedAt: Date.now(), playtimeMs: 0, leaguePotions: 0, ngplusUsed: true, run3Used: false, ngplusMaitreBeaten: false, run3StarterBase: "", ngplusStarterBase: starter.speciesId, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, shopSurtax: st.shopSurtax, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, domeChampionships: st.domeChampionships, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
+    st = { thief: st.thief ?? null, team: [starter], pc: [], items: carriedItems, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: true, pokerFirstGameDone: st.pokerFirstGameDone, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: true, pastaGodGift: true, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: true, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, clansEverJoined: st.clansEverJoined ?? [], ngplusStartedAt: Date.now(), playtimeMs: 0, leaguePotions: 0, ngplusUsed: true, run3Used: false, ngplusMaitreBeaten: false, craftsUsed: st.craftsUsed, craftReady: st.craftReady, craftBronzeBeaten: craftFusionBronzeBeaten() || undefined, run3StarterBase: "", ngplusStarterBase: starter.speciesId, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, shopSurtax: st.shopSurtax, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, domeChampionships: st.domeChampionships, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
     syncSealsToWorld() // ⛓️ « plus jamais » vaut aussi au run 2
     emit()
 }
@@ -1242,7 +1268,9 @@ export function startRun3World(starter: MonInstance) {
     const carried = carryCrossRunItems(st.items) // OBJETS CROSS-RUN reportés (AVANT réassignation de st = sac du run 2)
 
     const carriedItems = { ...carried, poke_ball: (carried.poke_ball ?? 0) + RUN3_START_BALLS } // + 2 Nexus-Balls de départ
-    st = { thief: st.thief ?? null, team: [starter], pc: [], items: carriedItems, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: true, pokerFirstGameDone: st.pokerFirstGameDone, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: true, pastaGodGift: true, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: true, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, clansEverJoined: st.clansEverJoined ?? [], ngplusStartedAt: Date.now(), playtimeMs: 0, leaguePotions: 0, ngplusUsed: true, run3Used: true, ngplusMaitreBeaten: false, domeChampionships: st.domeChampionships, run3StarterBase: starter.speciesId, ngplusStarterBase: st.ngplusStarterBase, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
+    // ARTISANE (Sartay, 18/11/2026) : craftsUsed (à vie) + craftReady (forge armée) + craftBronzeBeaten (plafond 12) reportés,
+    //   comme customDaemons.
+    st = { thief: st.thief ?? null, team: [starter], pc: [], items: carriedItems, reps: 0, repsCap: 1000, creditedThrough: "", repsBankedTotal: -1, welcomeGift: true, pokerFirstGameDone: st.pokerFirstGameDone, pokerBossStacks: {}, pokerCashCap: 0, pokerCashDate: "", spagGift: true, pastaGodGift: true, pastaBoughtToday: 0, casinoSpentToday: 0, pastaDayBonus: 0, defeatedTrainers: [], rematchedTrainers: [], badges: [], wildCtx: st.wildCtx, introSeen: true, sbireDefeatsToday: 0, sbireWinsTotal: 0, pvpStats: emptyPvpStats(), stats: emptyYellowStats(), acePeakLevel: 0, aceBox: {}, aceTeamSizePeak: 3, aceWins: 0, aceDefeatedDate: "", duelWins: {}, ownedCts: [], boughtCts: [], gekrocResolved: false, hhSpectresShown: [], hhCollectorWins: 0, isChampion: false, leagueSixShiny: false, mirrorWinHigherLevel: false, berrySecretKnown: false, collectionneurDexGiven: false, berryHarvestDay: "", berryHarvestPicked: [], caveTradeDone: false, goshHintHeard: false, orcalineWins: 0, orcalineDate: "", chenGiftClaims: 0, pnj5Wins: 0, ngplusBattles: 0, moveReminderUses: 0, achTrack: emptyAchTrack(), sylvebarbeAwake: false, labDefi: emptyLabDefi(), funDefis: emptyFunDefis(), customDaemons: st.customDaemons, clansEverJoined: st.clansEverJoined ?? [], ngplusStartedAt: Date.now(), playtimeMs: 0, leaguePotions: 0, ngplusUsed: true, run3Used: true, ngplusMaitreBeaten: false, craftsUsed: st.craftsUsed, craftReady: st.craftReady, craftBronzeBeaten: craftFusionBronzeBeaten() || undefined, domeChampionships: st.domeChampionships, run3StarterBase: starter.speciesId, ngplusStarterBase: st.ngplusStarterBase, genieArcSeen: st.genieArcSeen, geniePaid: st.geniePaid, nemesisSeals: st.nemesisSeals, genesisMode: st.genesisMode, chosenAvatar: st.chosenAvatar, run3Defeated: [], run3EnergyByArena: {}, caughtThisRun: [], seenThisRun: [], fichesUnlockedThisRun: [], fusionRoster: [], fusionHistory: [], run3LavapetitSeen: false, run3LavapetitCaught: false, mimimoyReturned: false, mimimoyAppearances: 0, ballLockRemaining: 0, luxeOutcomeQueue: [], bertieOutcomeQueue: [] }
     syncSealsToWorld() // ⛓️ « plus jamais » vaut aussi au run 3 (décision de Sartay, 28/10/2026)
     emit()
 }
@@ -1439,8 +1467,12 @@ export function ensureFunEvCapBoost(): boolean {
  * ÉCHANGE (RECO 4) : retire le Daemon donné (par uid, équipe OU PC), ajoute le reçu
  * avec nouvel ownership. originalTrainerId préservé (survit aux allers-retours) ;
  * surnom d'origine figé. Renvoie false si le Daemon donné est introuvable (déjà parti).
+ * ARTISANE (Sartay, 18/11/2026, D3) — la pièce PART AVEC SON DAEMON : celle du Daemon donné sort de MON sac (échange au
+ * casino : elle part chez l'autre ; troc de PNJ — Brocanteur, Dénicheur, Crocavern — : elle est perdue) ; `receivedPiece` =
+ * la pièce explicite qui accompagne le Daemon reçu (casino) → une pièce NEUVE dans mon sac, liée à lui, équipée. Un
+ * signatureItem dans le JSON reçu n'est jamais cru. Rien ne bouge si l'échange échoue. Compteur à vie inchangé.
  */
-export function executeTrade(giveUid: string, receive: MonInstance): boolean {
+export function executeTrade(giveUid: string, receive: MonInstance, receivedPiece?: unknown): boolean {
     const has = st.team.some((m) => m.uid === giveUid) || st.pc.some((m) => m.uid === giveUid)
     if (!has || !receive?.speciesId) return false
     const given = st.team.find((m) => m.uid === giveUid) ?? st.pc.find((m) => m.uid === giveUid)
@@ -1448,10 +1480,10 @@ export function executeTrade(giveUid: string, receive: MonInstance): boolean {
     const pc = st.pc.filter((m) => m.uid !== giveUid)
     // Le Daemon reçu garde l'uid de son ancien dresseur… sauf s'il est déjà pris ici (28/10/2026) : deux Daemons au même uid,
     //   c'était les deux retirés au prochain échange ou relâchement. Jamais de verrou « en vente » venu du vendeur.
-    const { tradeState: _ts, tradeListingId: _tl, ...clean } = receive
+    const { tradeState: _ts, tradeListingId: _tl, ...clean } = withoutPieceFields(receive)
     void _ts; void _tl
     const taken = [...team, ...pc].some((m) => m.uid === receive.uid)
-    const got: MonInstance = {
+    const got0: MonInstance = {
         ...clean,
         uid: taken ? `trade-${receive.speciesId}-${Date.now()}-${++tradeMonSeq}` : receive.uid,
         owned: true,
@@ -1460,11 +1492,15 @@ export function executeTrade(giveUid: string, receive: MonInstance): boolean {
         traded: true,
         originalNickname: receive.originalNickname ?? receive.nickname,
     }
+    // D3 : d'abord la pièce du Daemon PARTI (même uid possible que le reçu), puis celle qui arrive, liée à l'uid rangé ICI.
+    const left = withoutDepartedPiece(st, giveUid)
+    const rec = withReceivedPiece(left.craftedItems, st.items, got0, receivedPiece)
+    const got = rec.mon
     if (team.length < TEAM_MAX) team.push(got)
     else pc.push(got)
     // Haut fait « shiny_trade » : l'échange JOUEUR↔JOUEUR (Casino) compte, qu'on DONNE ou qu'on REÇOIVE un brillant (26/10/2026).
     const shinyTrade = (given?.shiny === true || receive.shiny === true) && !st.defeatedTrainers.includes("ach_trade_shiny")
-    st = { ...st, team, pc, defeatedTrainers: shinyTrade ? [...st.defeatedTrainers, "ach_trade_shiny"] : st.defeatedTrainers }
+    st = { ...st, team, pc, craftedItems: rec.craftedItems, craftsUsed: left.craftsUsed, items: rec.items, defeatedTrainers: shinyTrade ? [...st.defeatedTrainers, "ach_trade_shiny"] : st.defeatedTrainers }
     emit()
     return true
 }
@@ -2463,8 +2499,22 @@ export function getCraftsUsed(): number { return st.craftsUsed ?? 0 }
 export function getSignatureItemForUid(uid: string): CraftedItem | undefined {
     return (st.craftedItems ?? []).find((c) => c.boundUid === uid && c.equipped)
 }
-/** A-t-on battu la Ligue de Fusion BRONZE (≥1 palier bronze bouclé) → plafond à vie 12 au lieu de 6. */
-export function craftFusionBronzeBeaten(): boolean { return (st.fusionChampionRoster?.["bronze"]?.length ?? 0) > 0 }
+/** A-t-on battu la Ligue de Fusion BRONZE (≥1 palier bronze bouclé) → plafond à vie 12 au lieu de 6.
+ *  (Sartay, 18/11/2026) Le MARQUEUR d'un palier bouclé (bronze, argent ou or) suffit aussi : un bronze bouclé avant le gel du
+ *  roster (17/08/2026), ou dont le gel a échoué, restait plafonné à 6 pièces à vie sans moyen de rattraper.
+ *  (Sartay, 18/11/2026, relecture) GLOBAL au profil, comme le compteur à vie qu'il plafonne : vrai aussi quand le bronze a été
+ *  vaincu dans un AUTRE monde (drapeau `craftBronzeBeaten`, reporté à chaque nouveau monde et reconstitué au chargement). Avant,
+ *  le run 2 d'un joueur qui avait vaincu le bronze au run 1 affichait « 9/6 » et lui refusait la forge. */
+export function craftFusionBronzeBeaten(): boolean {
+    return st.craftBronzeBeaten === true || fusionBronzeBeatenIn(st)
+}
+/** Ligue de Fusion BRONZE vaincue dans CE monde (roster gelé du bronze, ou marqueur d'un palier bouclé : bronze, argent, or).
+ *  Pur : lu aussi sur les mondes d'une save au chargement (saveManager.applyServerSave). */
+export function fusionBronzeBeatenIn(w: { fusionChampionRoster?: Record<string, readonly unknown[] | undefined> | null; defeatedTrainers?: readonly string[] | null }): boolean {
+    if ((w.fusionChampionRoster?.["bronze"]?.length ?? 0) > 0) return true
+    const dt = w.defeatedTrainers ?? []
+    return [FUSION_TIER_MARKER.bronze, FUSION_TIER_MARKER.argent, FUSION_TIER_MARKER.or].some((m) => dt.includes(m))
+}
 /** A-t-on remporté AU MOINS une Ligue (arène = champion, ou n'importe quel palier de Fusion) ? */
 export function hasBeatenAnyLeague(): boolean {
     return st.isChampion === true || Object.values(st.fusionChampionRoster ?? {}).some((r) => (r?.length ?? 0) > 0)
@@ -2472,34 +2522,137 @@ export function hasBeatenAnyLeague(): boolean {
 /** Plafond à vie atteint ? */
 export function craftCapReached(): boolean { return getCraftsUsed() >= craftLifetimeCap(craftFusionBronzeBeaten()) }
 /** Peut-on forger MAINTENANT ? 1er craft = simple statut de champion (grandfathering) ; ensuite = forge réarmée
- *  (une Ligue rebattue depuis le dernier craft). Renvoie la RAISON du refus pour l'UI. */
-export function canCraftSignature(): { ok: boolean; reason: "ok" | "locked" | "needLeague" | "cap" } {
+ *  (une Ligue rebattue depuis le dernier craft). Renvoie la RAISON du refus pour l'UI.
+ *  (Sartay, 18/11/2026) Forge FERMÉE dans une bulle de rejeu (raison "replay") : la bulle est jetée à la sortie, la pièce
+ *  forgée et ses jetons avec. */
+export function canCraftSignature(): { ok: boolean; reason: "ok" | "locked" | "needLeague" | "cap" | "replay" } {
+    if (activeWorld === "replay") return { ok: false, reason: "replay" }
     if (craftCapReached()) return { ok: false, reason: "cap" }
     if (getCraftsUsed() === 0) return hasBeatenAnyLeague() ? { ok: true, reason: "ok" } : { ok: false, reason: "locked" }
     return st.craftReady ? { ok: true, reason: "ok" } : { ok: false, reason: "needLeague" }
 }
-/** ARTISANE — reflète l'objet signature ÉQUIPÉ (craftedItems) sur l'instance du Daemon : champ TRANSIENT `signatureItem`
- *  lu par le moteur de combat (fullStats/accuracy). Ni sérialisé ni parsé → re-dérivé à l'hydrate. Idempotent. */
-function monWithSig(m: MonInstance, items: CraftedItem[]): MonInstance {
-    const eq = items.find((c) => c.boundUid === m.uid && c.equipped)
-    if (!eq) return m.signatureItem ? { ...m, signatureItem: undefined } : m
-    return { ...m, signatureItem: { stat: eq.stat, pct: eq.pct, precision: eq.precision } }
+/** ARTISANE — une victoire de Ligue RÉARME la forge (« rebattre une Ligue entre deux crafts ») (Sartay, 18/11/2026) : Maître
+ *  battu même déjà champion (setChampion), sacre de Ligue de Fusion à tout palier, prise du trône (battleStore). Booléen inchangé. */
+export function rearmCraftForge() {
+    if (st.craftReady === true) return
+    st = { ...st, craftReady: true }
+    emit()
+}
+
+// ── ARTISANE — LE SAC EST LA SEULE SOURCE DE VÉRITÉ (invariant I1, Sartay, 18/11/2026) ─────────────────────────────────
+// Un Daemon du joueur (équipe ou PC) porte `signatureItem` SI ET SEULEMENT SI une pièce `equipped` du sac est liée à son uid,
+// avec ses valeurs EFFECTIVES (bornées, précision qui suit le Daemon : cf. data/artisane.effectivePiece). Avant, la fin de
+// CHAQUE combat réécrivait l'équipe sans la pièce (toMonInstance) et rien ne la reposait : elle ne servait qu'au 1er combat
+// de la session. `signatureItem2` (2e pièce d'une fusion) n'existe JAMAIS sur l'équipe ni au PC.
+
+/** Pièce ÉQUIPÉE par uid. Si plusieurs (état d'avant le correctif), la plus récente — la dernière du tableau — l'emporte,
+ *  comme à l'hydratation. Une pièce à stat inconnue est ignorée. */
+function equippedPieceByUid(items: readonly CraftedItem[]): Map<string, CraftedItem> {
+    const out = new Map<string, CraftedItem>()
+    for (const c of items) if (c.equipped && sanitizePiece(c)) out.set(c.boundUid, c)
+    return out
+}
+/** `list.map(f)`, mais renvoie le MÊME tableau quand aucun élément n'a changé (pas de re-rendu pour rien). */
+function mapStable(list: MonInstance[], f: (m: MonInstance) => MonInstance): MonInstance[] {
+    let out: MonInstance[] | null = null
+    for (let i = 0; i < list.length; i++) {
+        const m = f(list[i])
+        if (out) out.push(m)
+        else if (m !== list[i]) { out = list.slice(0, i); out.push(m) }
+    }
+    return out ?? list
+}
+/** PV courants plafonnés au PV max RÉEL du Daemon (pièce comprise, celle qu'il porte). Ne soigne jamais. Espèce inconnue → inchangé. */
+function capHpToMax(m: MonInstance): MonInstance {
+    const sp = getSpecies(m.speciesId)
+    if (!sp) return m
+    const max = fullStats(m, sp).hp
+    return m.currentHp > max ? { ...m, currentHp: max } : m
+}
+/** ARTISANE — reflète la pièce ÉQUIPÉE du sac sur l'instance du Daemon : champ TRANSIENT `signatureItem` lu par le moteur
+ *  (fullStats/accuracy), jamais sérialisé (toMonInstance ne le recopie pas : cette normalisation le repose). Valeurs EFFECTIVES
+ *  (effectivePiece). Renvoie `m` INCHANGÉ (même référence) quand sa pièce est déjà la bonne (stat, pct, précision). */
+function monWithSig(m: MonInstance, eqByUid: ReadonlyMap<string, CraftedItem>): MonInstance {
+    const eq = eqByUid.get(m.uid)
+    if (!eq) {
+        if (!m.signatureItem && !m.signatureItem2) return m
+        const { signatureItem: _s1, signatureItem2: _s2, ...rest } = m
+        void _s1; void _s2
+        return rest
+    }
+    const p = effectivePiece(eq, m)
+    const cur = m.signatureItem
+    if (cur && !m.signatureItem2 && cur.stat === p.stat && cur.pct === p.pct && cur.precision === p.precision) return m
+    const { signatureItem2: _s2, ...rest } = m
+    void _s2
+    return { ...rest, signatureItem: p }
+}
+/** NORMALISATION CENTRALE (I1), appelée par emit() et à l'hydratation : chaque Daemon de l'équipe et du PC reçoit la pièce du sac
+ *  (ou la perd). IDEMPOTENTE et STABLE : même état en entrée → même objet en sortie (références conservées) ; mémoïsée sur le
+ *  triplet (équipe, PC, sac) → coût nul pour une écriture qui ne les touche pas. Quand la pièce d'un Daemon CHANGE ici (retirée,
+ *  bornée), ses PV sont seulement re-plafonnés : un gain de PV max n'est donné qu'à la pose explicite (addCraftedItem /
+ *  setCraftedItemEquipped) — reposer la pièce après un combat ne doit rien soigner. */
+function normalizePieces(s: PlayerState): PlayerState {
+    if (pieceNormMemo && pieceNormMemo.team === s.team && pieceNormMemo.pc === s.pc && pieceNormMemo.items === s.craftedItems) return s
+    const items = s.craftedItems ?? []
+    const stray = (m: MonInstance) => !!(m.signatureItem || m.signatureItem2)
+    let out = s
+    if (items.length || s.team.some(stray) || s.pc.some(stray)) {
+        const eq = equippedPieceByUid(items)
+        const fix = (m: MonInstance): MonInstance => { const n = monWithSig(m, eq); return n === m ? m : capHpToMax(n) }
+        const team = mapStable(s.team, fix), pc = mapStable(s.pc, fix)
+        if (team !== s.team || pc !== s.pc) out = { ...s, team, pc }
+    }
+    pieceNormMemo = { team: out.team, pc: out.pc, items: out.craftedItems }
+    return out
+}
+/** PV courants quand le PV max d'un Daemon change hors combat (pose, retrait ou remplacement d'une pièce, objet tenu rendu au
+ *  sac) : un GAIN de PV max est donné tout de suite ; une BAISSE retire ces PV-là « proprement » (sans jamais mettre K.O. : 1 PV
+ *  au moins) et les PV restent plafonnés au nouveau max. Symétrique → poser/retirer en boucle ne soigne rien. Un K.O. reste K.O. */
+function hpAfterMaxChange(before: MonInstance, after: MonInstance): MonInstance {
+    const sp = getSpecies(after.speciesId)
+    if (!sp) return after
+    const oldMax = fullStats(before, sp).hp, newMax = fullStats(after, sp).hp
+    let hp = after.currentHp
+    if (hp > 0 && newMax > oldMax) hp += newMax - oldMax
+    else if (hp > 0 && newMax < oldMax) hp = Math.max(1, hp - (oldMax - newMax))
+    hp = Math.min(hp, newMax)
+    return hp === after.currentHp ? after : { ...after, currentHp: hp }
+}
+/** Repose les pièces de `items` sur l'équipe et le PC ; le Daemon `uid` (dont la pièce vient de changer) voit ses PV suivre son
+ *  nouveau PV max (hpAfterMaxChange), comparé à `before` (son état d'avant, pièce et objet tenu compris). */
+function refitPieces(team: MonInstance[], pc: MonInstance[], items: readonly CraftedItem[], uid: string, before: MonInstance | undefined): { team: MonInstance[]; pc: MonInstance[] } {
+    const eq = equippedPieceByUid(items)
+    const fit = (m: MonInstance): MonInstance => {
+        const n = monWithSig(m, eq)
+        return m.uid === uid && before ? hpAfterMaxChange(before, n) : n
+    }
+    return { team: mapStable(team, fit), pc: mapStable(pc, fit) }
 }
 /** Forge un objet signature (état CLIENT uniquement — le débit JC est géré par l'appelant via postSpend). Crée
  *  l'objet lié à `boundUid`, l'ajoute au sac ÉQUIPÉ, incrémente le compteur À VIE, CONSOMME la forge (craftReady).
- *  Renvoie l'objet créé, ou null si le plafond est déjà atteint (garde-fou). */
+ *  Renvoie l'objet créé, ou null si le plafond est déjà atteint (garde-fou).
+ *  (Sartay, 18/11/2026) Valeurs BORNÉES (sanitizePiece : pct 10–40, précision 20–100, PV à 100) ; la nouvelle pièce devient la
+ *  SEULE équipée de son Daemon (une pièce déjà équipée sur lui est rangée au sac, jamais supprimée) ; pièce PV : les PV en plus
+ *  sont donnés tout de suite ; forge refusée dans une bulle de rejeu. */
 export function addCraftedItem(input: { stat: CraftStat; pct: number; precision: number; boundUid: string; boundName: string; boundSpeciesId: string; name: string }): CraftedItem | null {
+    if (activeWorld === "replay") return null
+    if (pieceLockedByListing(input.boundUid)) return null // engagé sur l'étal : sa pièce est figée avec la photo (D3)
     if (craftCapReached()) return null
+    const piece = sanitizePiece(input)
+    if (!piece) return null
     const n = getCraftsUsed()
     const item: CraftedItem = {
         id: uniqueCraftedItemId(`sig_${n}_${input.boundUid.slice(0, 6)}`, st.craftedItems ?? []), // UNIQUE (cf. data/artisane : collisions historiques)
-        name: input.name, stat: input.stat, pct: input.pct, precision: input.precision,
+        name: input.name, stat: piece.stat, pct: piece.pct, precision: piece.precision,
         boundUid: input.boundUid, boundName: input.boundName, boundSpeciesId: input.boundSpeciesId, equipped: true,
     }
-    const items = [...(st.craftedItems ?? []), item]
+    const items = [...(st.craftedItems ?? []).map((c) => (c.equipped && c.boundUid === input.boundUid ? { ...c, equipped: false } : c)), item]
+    const before = st.team.find((m) => m.uid === input.boundUid) ?? st.pc.find((m) => m.uid === input.boundUid)
     // 1 SEUL OBJET par Daemon : la pièce forgée est ÉQUIPÉE d'office → l'objet tenu éventuel retourne au sac.
     const freed = freeHeldSlot(input.boundUid)
-    st = { ...st, craftedItems: items, items: freed.items, craftsUsed: n + 1, craftReady: false, team: freed.team.map((m) => monWithSig(m, items)), pc: freed.pc.map((m) => monWithSig(m, items)) }
+    const fit = refitPieces(freed.team, freed.pc, items, input.boundUid, before)
+    st = { ...st, craftedItems: items, items: freed.items, craftsUsed: n + 1, craftReady: false, team: fit.team, pc: fit.pc }
     emit()
     return item
 }
@@ -2524,15 +2677,68 @@ export function setCraftedItemEquipped(id: string, equipped: boolean) {
     const cur = st.craftedItems ?? []
     const target = cur.find((c) => c.id === id)
     if (!target) return
+    if (pieceLockedByListing(target.boundUid)) return // engagé sur l'étal : sa pièce est figée avec la photo (D3)
     const items = cur.map((c) => {
         if (c.id === id) return { ...c, equipped }
         if (equipped && c.boundUid === target.boundUid) return { ...c, equipped: false }
         return c
     })
     // 1 SEUL OBJET par Daemon : équiper la pièce de l'Artisane rend au sac l'objet tenu classique.
+    const before = st.team.find((m) => m.uid === target.boundUid) ?? st.pc.find((m) => m.uid === target.boundUid)
     const freed = equipped ? freeHeldSlot(target.boundUid) : { items: st.items, team: st.team, pc: st.pc }
-    st = { ...st, craftedItems: items, items: freed.items, team: freed.team.map((m) => monWithSig(m, items)), pc: freed.pc.map((m) => monWithSig(m, items)) }
+    // (Sartay, 18/11/2026) PV qui suivent le PV max : pièce PV équipée → PV en plus donnés tout de suite ; retirée → plafonnés.
+    const fit = refitPieces(freed.team, freed.pc, items, target.boundUid, before)
+    st = { ...st, craftedItems: items, items: freed.items, team: fit.team, pc: fit.pc }
     emit()
+}
+
+// ── ARTISANE — LA PIÈCE PART AVEC SON DAEMON (décision D3 de Sartay, 18/11/2026) ─────────────────────────────────────────
+// Échange direct (casino) et Grand Marchand : la pièce voyage avec le Daemon — le RECEVEUR en reçoit une neuve dans SON sac,
+// liée au Daemon reçu et équipée ; le DONNEUR la perd au moment où le Daemon part (échange exécuté, vente conclue), jamais
+// si l'échange échoue ou s'annule. Relâcher, ou céder le Daemon à un PNJ (trocs de PNJ), DÉTRUIT la pièce. Le compteur à vie
+// `craftsUsed` ne bouge jamais, ni chez l'un ni chez l'autre. Le Voleur ne vole toujours pas un porteur (thiefProtectedUids).
+
+/** La pièce de l'Artisane que porte ce Daemon (équipée, liée à son uid), sous la forme qui VOYAGE avec lui (nom, stat, %,
+ *  précision forgée — bornés), ou undefined. Sert aux confirmations (« Sa pièce de l'Artisane (X)… ») et aux échanges. */
+export function carriedPiece(uid: string): TradePiece | undefined {
+    return sanitizeTradePiece(equippedCraftedItemOf(st.craftedItems, uid))
+}
+/** Charge utile d'un Daemon qui PART chez un autre joueur (offre au casino, dépôt sur l'étal, proposition) : le Daemon sans
+ *  aucun champ de pièce + sa pièce explicite et bornée s'il en porte une (cf. data/artisane.tradePayload). */
+export function tradePayloadOf(mon: MonInstance): { mon: MonInstance; piece?: TradePiece } {
+    return tradePayload(mon, st.craftedItems)
+}
+/** Un Daemon engagé sur l'étal du Grand Marchand (ou dans une offre) garde la pièce de sa photo : ni forge ni (dés)équipement
+ *  jusqu'à l'échange conclu ou au retrait (sinon le receveur recevrait une pièce que le donneur garderait, ou l'inverse). */
+function pieceLockedByListing(uid: string): boolean {
+    return st.pc.some((m) => m.uid === uid && m.tradeState === "listed")
+}
+/** Le Daemon `uid` QUITTE le joueur (échangé, vendu, relâché, cédé à un PNJ) : sa pièce équipée sort du sac — les pièces
+ *  rangées (non équipées) restent. Le compteur à vie est figé AVANT (craftsUsedFloor) : retirer une pièce ne rend aucune forge.
+ *  Rien à faire (mêmes références) s'il n'en porte pas. */
+function withoutDepartedPiece(s: PlayerState, uid: string): { craftedItems: CraftedItem[] | undefined; craftsUsed: number | undefined } {
+    const items = s.craftedItems
+    const eq = equippedCraftedItemOf(items, uid)
+    if (!items || !eq) return { craftedItems: items, craftsUsed: s.craftsUsed }
+    return { craftedItems: items.filter((c) => c !== eq), craftsUsed: craftsUsedFloor(s.craftsUsed, items) }
+}
+/** Le Daemon `got` ARRIVE (déjà avec son uid d'ici) avec la pièce de transport `raw` : si elle est valide, une pièce NEUVE
+ *  (id unique, mêmes nom/stat/%/précision, `traded` : hors compteur à vie) entre au sac, liée à lui et ÉQUIPÉE (toute autre
+ *  pièce équipée sur ce même uid est rangée) ; règle « 1 seul objet » : son objet tenu classique retourne au sac. Sans pièce,
+ *  ses PV sont seulement plafonnés à son vrai PV max (un PV de pièce venu de l'autre dresseur ne reste pas). */
+function withReceivedPiece(items: CraftedItem[] | undefined, bag: Record<string, number>, got: MonInstance, raw: unknown): { craftedItems: CraftedItem[] | undefined; items: Record<string, number>; mon: MonInstance } {
+    const p = sanitizeTradePiece(raw)
+    if (!p) return { craftedItems: items, items: bag, mon: capHpToMax(got) }
+    const cur = items ?? []
+    const item: CraftedItem = {
+        id: uniqueCraftedItemId(`sig_trade_${got.uid}`, cur),
+        name: p.name, stat: p.stat, pct: p.pct, precision: p.precision,
+        boundUid: got.uid, boundName: got.nickname || getSpecies(got.speciesId)?.name || got.speciesId, boundSpeciesId: got.speciesId,
+        equipped: true, traded: true,
+    }
+    const craftedItems = [...cur.map((c) => (c.equipped && c.boundUid === got.uid ? { ...c, equipped: false } : c)), item]
+    if (!got.heldItem) return { craftedItems, items: bag, mon: got }
+    return { craftedItems, items: { ...bag, [got.heldItem]: (bag[got.heldItem] ?? 0) + 1 }, mon: { ...got, heldItem: undefined } }
 }
 /** LIGUE DE FUSION — (dés)active l'inclusion de MÉGAMONARX dans l'équipe de Ligue (1 slot). */
 export function setMegaInLigue(on: boolean) { st = { ...st, megaInLigue: on }; emit() }
@@ -4318,9 +4524,11 @@ export function recordTrainerWinNoKo(faintsTaken: number): void {
     st = { ...st, achTrack: { ...t, noKoWins }, defeatedTrainers: add.length ? [...st.defeatedTrainers, ...add] : st.defeatedTrainers }
     emit()
 }
+/** Relâche un Daemon de l'équipe ou du PC. ARTISANE (Sartay, 18/11/2026, D3) : sa pièce équipée est DÉTRUITE (retirée du
+ *  sac) ; le compteur à vie ne bouge pas. Idem pour releaseFromPc. */
 export function releaseAnyMon(uid: string): boolean {
     const teamMon = st.team.find((m) => m.uid === uid)
-    if (teamMon) { checkReleaseAchievements(teamMon); st = { ...st, team: st.team.filter((m) => m.uid !== uid) }; emit(); return true }
+    if (teamMon) { checkReleaseAchievements(teamMon); st = { ...st, team: st.team.filter((m) => m.uid !== uid), ...withoutDepartedPiece(st, uid) }; emit(); return true }
     return releaseFromPc(uid).ok
 }
 export function releaseFromPc(uid: string): { ok: boolean; reason?: "introuvable" | "listed" } {
@@ -4328,13 +4536,16 @@ export function releaseFromPc(uid: string): { ok: boolean; reason?: "introuvable
     if (idx < 0) return { ok: false, reason: "introuvable" }
     if (st.pc[idx].tradeState === "listed") return { ok: false, reason: "listed" }
     checkReleaseAchievements(st.pc[idx])
-    st = { ...st, pc: st.pc.filter((_, i) => i !== idx) }
+    st = { ...st, pc: st.pc.filter((_, i) => i !== idx), ...withoutDepartedPiece(st, uid) }
     emit()
     return { ok: true }
 }
 
 // === ÉCHANGE ASYNCHRONE — escrow SOFT par drapeau (aucune suppression au dépôt). ===
-/** Pose le drapeau "listed" sur un Daemon de la RÉSERVE (l'étal l'a accepté côté serveur). Le Daemon reste en boîte. */
+/** Pose le drapeau "listed" sur un Daemon de la RÉSERVE (l'étal l'a accepté côté serveur). Le Daemon reste en boîte.
+ *  ARTISANE (Sartay, 18/11/2026) : sa pièce est partie sur l'étal avec la photo du Daemon (tradePayloadOf) et y reste FIGÉE
+ *  tant qu'il est engagé (forge et (dés)équipement refusés : cf. pieceLockedByListing) ; elle ne quitte le sac qu'à l'échange
+ *  conclu (removeTradedMon), jamais au retrait de l'étal ni à une offre refusée. */
 export function listMonForTrade(uid: string, listingId: string): boolean {
     const idx = st.pc.findIndex((m) => m.uid === uid)
     if (idx < 0 || st.pc[idx].tradeState === "listed") return false
@@ -4351,11 +4562,13 @@ export function unlistMon(uid: string): void {
     st = { ...st, pc }
     emit()
 }
-/** RETIRE un Daemon échangé (à l'échange conclu seulement). Cherche équipe ET PC par sûreté. Idempotent. */
+/** RETIRE un Daemon échangé (à l'échange conclu seulement). Cherche équipe ET PC par sûreté. Idempotent.
+ *  ARTISANE (Sartay, 18/11/2026, D3) : sa pièce part avec lui (le receveur la reçoit de la livraison) → elle sort de mon sac,
+ *  à ce moment-là seulement. Compteur à vie inchangé. */
 export function removeTradedMon(uid: string): void {
     const inPc = st.pc.some((m) => m.uid === uid), inTeam = st.team.some((m) => m.uid === uid)
     if (!inPc && !inTeam) return
-    st = { ...st, pc: st.pc.filter((m) => m.uid !== uid), team: st.team.filter((m) => m.uid !== uid) }
+    st = { ...st, pc: st.pc.filter((m) => m.uid !== uid), team: st.team.filter((m) => m.uid !== uid), ...withoutDepartedPiece(st, uid) }
     emit()
 }
 /** AUTO-RÉPARATION au chargement : tout Daemon "listed" dont l'étal n'existe plus côté serveur est délisté
@@ -4391,18 +4604,21 @@ export function relockListedMons(active: readonly { id: string; uid?: string }[]
 }
 
 /** ÉCHANGE ASYNCHRONE (Grand Marchand) — ajoute au PC un Daemon reçu via une livraison serveur. On lui pose un
- *  uid FRAIS (anti-collision) et on le range dans la réserve. Renvoie false si le blob est invalide (espèce inconnue). */
+ *  uid FRAIS (anti-collision) et on le range dans la réserve. Renvoie false si le blob est invalide (espèce inconnue).
+ *  ARTISANE (Sartay, 18/11/2026, D3) : la pièce qui l'accompagne (forme explicite et bornée rangée par le serveur sous
+ *  TRADE_PIECE_KEY) devient une pièce NEUVE de mon sac, liée à son uid frais et équipée ; son objet tenu retourne au sac.
+ *  Un signatureItem dans le JSON n'est jamais cru. */
 let tradeMonSeq = 0
 export function addTradedMonToPc(raw: unknown): boolean {
     if (!raw || typeof raw !== "object") return false
-    const m = raw as MonInstance
+    const { mon: m, piece } = unpackTradedMon(raw as MonInstance)
     if (typeof m.speciesId !== "string" || !getSpecies(m.speciesId)) return false
     const { tradeState: _ts, tradeListingId: _tl, ...clean } = m // jamais de verrou « en vente » venu du vendeur
     void _ts; void _tl
-    const mon: MonInstance = { ...clean, uid: `trade-${m.speciesId}-${Date.now()}-${++tradeMonSeq}` }
+    const rec = withReceivedPiece(st.craftedItems, st.items, { ...clean, uid: `trade-${m.speciesId}-${Date.now()}-${++tradeMonSeq}` }, piece)
     // HAUT FAIT run 2 « échanger un shiny » : recevoir un shiny via un échange P2P (scopé au monde actif).
     const dt = m.shiny && !st.defeatedTrainers.includes("ach_trade_shiny") ? [...st.defeatedTrainers, "ach_trade_shiny"] : st.defeatedTrainers
-    st = { ...st, pc: [...st.pc, mon], defeatedTrainers: dt }
+    st = { ...st, pc: [...st.pc, rec.mon], craftedItems: rec.craftedItems, items: rec.items, defeatedTrainers: dt }
     emit()
     return true
 }

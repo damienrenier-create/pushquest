@@ -17,6 +17,8 @@ import { withImpliedAncre } from "./boatArena"
 import { YELLOW_MAPS } from "../maps"
 import { YELLOW_ENTRANCE_MAP_ID } from "../featureFlag"
 import { isBlockingTile } from "../../mapEngine"
+import { fullStats } from "../battle/stats"
+import { sanitizePiece, type PieceData } from "./artisane"
 
 /** Un Daemon tel que renvoyé par la registry. Champs de PUISSANCE (ev/allocated/ivs/moves/heldItem) exposés pour que
  *  le reflet IA reproduise la VRAIE force du joueur (sinon = espèce+niveau+IV15+shiny seulement). Optionnels (rétro-compat). */
@@ -28,6 +30,9 @@ export interface RegistryMon {
     moves?: string[]
     heldItem?: string
     heldItem2?: string
+    /** PIÈCE DE L'ARTISANE équipée sur ce Daemon (Sartay, 18/11/2026) : lue par la registry dans le sac du MÊME monde, effective.
+     *  Copie venue du serveur → rebornée à la reconstruction (buildHubTeam). Optionnelle (ancienne registry, Daemon sans pièce). */
+    signatureItem?: PieceData
 }
 /** Un joueur tel que renvoyé par la registry (résumé public). */
 export interface RegistryPlayer {
@@ -238,6 +243,15 @@ export function buildHubTeam(player: RegistryPlayer): MonInstance[] {
         if (m.nickname) mon.nickname = m.nickname
         if (m.heldItem) mon.heldItem = m.heldItem       // objets tenus (+10/20% stats via fullStats)
         if (m.heldItem2) mon.heldItem2 = m.heldItem2
+        // ARTISANE (Sartay, 18/11/2026) : la PIÈCE du joueur copié, bornée (I4 : donnée d'un autre client), est posée sur le reflet
+        //   → le moteur la tire à chaque tour comme pour un joueur ; ses PV partent du PV max RÉEL (pièce PV comprise). Sans
+        //   pièce : reflet identique à avant.
+        const piece = sanitizePiece(m.signatureItem)
+        if (piece) {
+            mon.signatureItem = piece
+            const sp = getSpecies(m.speciesId)
+            if (sp) mon.currentHp = fullStats(mon, sp).hp
+        }
         return mon
     })
 }

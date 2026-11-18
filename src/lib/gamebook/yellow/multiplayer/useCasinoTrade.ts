@@ -12,10 +12,17 @@
 //
 // Identité injectée serveur (anti-usurpation). Un seul échange à la fois ; occupé
 // (en combat / déjà en échange) → refuse les offres entrantes. Timeout de sécurité.
+//
+// ARTISANE (Sartay, 18/11/2026, D3) — la pièce PART AVEC SON DAEMON : chaque offre/réponse transporte `data: { mon, piece }`
+// (tradePayloadOf : le Daemon SANS champ de pièce + sa pièce explicite et bornée). Le Daemon reçu est nettoyé de tout champ
+// de pièce (jamais cru) et la pièce reçue est rebornée (sanitizeTradePiece), puis remise à onComplete → executeTrade, qui la
+// range dans le sac du receveur et retire la nôtre. Rien ne bouge tant que les DEUX n'ont pas confirmé.
 
 import { useEffect, useRef, useState, useCallback } from "react"
 import { getPusherClient, PUSHER_CLIENT_ENABLED } from "@/lib/pusher-client"
 import type { MonInstance } from "@/lib/gamebook/yellow/battle/types"
+import { tradePayloadOf } from "@/lib/gamebook/yellow/store/playerStore"
+import { sanitizeTradePiece, withoutPieceFields, type TradePiece } from "@/lib/gamebook/yellow/data/artisane"
 import { mpLog } from "./mp"
 
 const CHANNEL = "yellow_casino"
@@ -26,7 +33,8 @@ export interface TradeSession {
     partnerUserId: string
     partnerNickname: string
     myMon: MonInstance | null    // ce que J'offre
-    theirMon: MonInstance | null // ce qu'IL offre
+    theirMon: MonInstance | null // ce qu'IL offre (sans aucun champ de pièce : jamais cru)
+    theirPiece?: TradePiece      // ARTISANE : la pièce qui accompagne SON Daemon (rebornée), s'il en porte une
     myConfirmed: boolean
     theirConfirmed: boolean
     role: "A" | "B"              // A = initiateur, B = répondeur
@@ -39,7 +47,14 @@ interface TradeMsg {
     targetUserId?: string
     battleId?: string // réutilisé comme tradeId
     accepted?: boolean
-    data?: { mon?: MonInstance }
+    data?: { mon?: MonInstance; piece?: unknown } // piece = pièce de l'Artisane du Daemon (forme explicite, rebornée à la réception)
+}
+
+/** ARTISANE (Sartay, 18/11/2026) — le Daemon d'en face SANS aucun champ de pièce, et sa pièce explicite rebornée. */
+function readTheirs(data: TradeMsg["data"]): { theirMon: MonInstance; theirPiece?: TradePiece } | null {
+    if (!data?.mon) return null
+    const theirPiece = sanitizeTradePiece(data.piece)
+    return theirPiece ? { theirMon: withoutPieceFields(data.mon), theirPiece } : { theirMon: withoutPieceFields(data.mon) }
 }
 
 function post(body: Record<string, unknown>, keepalive = false) {
@@ -57,7 +72,7 @@ export function useCasinoTrade(opts: {
     active: boolean
     myUserId: string
     busy: boolean
-    onComplete: (give: MonInstance, receive: MonInstance) => void
+    onComplete: (give: MonInstance, receive: MonInstance, receivePiece?: TradePiece) => void // receivePiece → executeTrade
     onClosed?: (reason: string) => void // #13 : feedback (refus / expiration / départ)
 }) {
     const { active, myUserId, busy, onComplete, onClosed } = opts
@@ -73,7 +88,7 @@ export function useCasinoTrade(opts: {
             mpLog("trade", "double confirm → swap")
             // Le Daemon reçu retient son dresseur d'ORIGINE : préservé en multi-hop, sinon = le donneur.
             const received: MonInstance = { ...s.theirMon, originalTrainerName: s.theirMon.originalTrainerName ?? s.partnerNickname }
-            onCompleteRef.current(s.myMon, received)
+            onCompleteRef.current(s.myMon, received, s.theirPiece)
             return null
         }
         return s
@@ -84,7 +99,7 @@ export function useCasinoTrade(opts: {
         if (sessionRef.current || busyRef.current) return
         const tradeId = `${myUserId}_${toUserId}_${Date.now()}`
         setSession({ tradeId, partnerUserId: toUserId, partnerNickname: toNickname, myMon: mon, theirMon: null, myConfirmed: false, theirConfirmed: false, role: "A" })
-        post({ type: "trade:offer", targetUserId: toUserId, battleId: tradeId, data: { mon } })
+        post({ type: "trade:offer", targetUserId: toUserId, battleId: tradeId, data: tradePayloadOf(mon) })
     }, [myUserId])
 
     // B répond à l'offre entrante en proposant `mon` (null = refuse).
@@ -95,7 +110,7 @@ export function useCasinoTrade(opts: {
                 post({ type: "trade:respond", targetUserId: s.partnerUserId, battleId: s.tradeId, accepted: false })
                 return null
             }
-            post({ type: "trade:respond", targetUserId: s.partnerUserId, battleId: s.tradeId, accepted: true, data: { mon } })
+            post({ type: "trade:respond", targetUserId: s.partnerUserId, battleId: s.tradeId, accepted: true, data: tradePayloadOf(mon) })
             return { ...s, myMon: mon }
         })
     }, [])
@@ -122,20 +137,22 @@ export function useCasinoTrade(opts: {
         const channel = client.subscribe(`gamebook-${CHANNEL}`)
 
         const onOffer = (d: TradeMsg) => {
-            if (!d.userId || d.userId === myUserId || d.targetUserId !== myUserId || !d.battleId || !d.data?.mon) return
+            const theirs = readTheirs(d.data)
+            if (!d.userId || d.userId === myUserId || d.targetUserId !== myUserId || !d.battleId || !theirs) return
             if (busyRef.current || sessionRef.current) {
                 post({ type: "trade:respond", targetUserId: d.userId, battleId: d.battleId, accepted: false })
                 return
             }
             mpLog("trade↙", "offre reçue de", d.nickname)
-            setSession({ tradeId: d.battleId, partnerUserId: d.userId, partnerNickname: d.nickname ?? "?", myMon: null, theirMon: d.data.mon, myConfirmed: false, theirConfirmed: false, role: "B" })
+            setSession({ tradeId: d.battleId, partnerUserId: d.userId, partnerNickname: d.nickname ?? "?", myMon: null, ...theirs, myConfirmed: false, theirConfirmed: false, role: "B" })
         }
         const onRespond = (d: TradeMsg) => {
             if (d.targetUserId !== myUserId) return
             setSession((s) => {
                 if (!s || s.tradeId !== d.battleId) return s
-                if (!d.accepted || !d.data?.mon) { onClosedRef.current?.("L'échange a été refusé."); return null }
-                return { ...s, theirMon: d.data.mon }
+                const theirs = readTheirs(d.data)
+                if (!d.accepted || !theirs) { onClosedRef.current?.("L'échange a été refusé."); return null }
+                return { ...s, ...theirs }
             })
         }
         const onConfirm = (d: TradeMsg) => {

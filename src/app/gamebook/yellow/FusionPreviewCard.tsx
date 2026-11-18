@@ -31,7 +31,7 @@ function Sprite({ src, ring, size = 62 }: { src?: string; ring: string; size?: n
     )
 }
 
-export function FusionPreviewCard({ name, types, stats, moves, level, spriteSrc, aSprite, bSprite, aId, bId, parents }: {
+export function FusionPreviewCard({ name, types, stats, moves, level, spriteSrc, aSprite, bSprite, aId, bId, parents, pieces }: {
     name: string
     types: string[]
     stats: FusionStats
@@ -46,8 +46,11 @@ export function FusionPreviewCard({ name, types, stats, moves, level, spriteSrc,
     aId?: string
     bId?: string
     /** Contribution par parent : {nom, stats FINALES} → affiche quelles stats de CHAQUE parent sont dominantes (★ ×0,6)
-     *  vs récessives (×0,45) → le joueur voit d'un coup si les 2 Daemons sont COMPLÉMENTAIRES. */
+     *  vs récessives (×0,45) → le joueur voit d'un coup si les 2 Daemons sont COMPLÉMENTAIRES.
+     *  (Sartay, 18/11/2026) Ce sont les stats GÉNÉTIQUES, celles du calcul : fusionParentFromInstance(m).stats (sans pièce). */
     parents?: { name: string; stats: Record<string, number> }[]
+    /** (Sartay, 18/11/2026) Les pièces de l'Artisane PORTÉES par la fusion, une ligne chacune (data/artisane.fusionPieceLine). */
+    pieces?: string[]
 }) {
     const bst = STAT_LABELS.reduce((s, [k]) => s + (stats[k] ?? 0), 0)
     const ring = types[0] ? typeColor(types[0]) : "#6a5a8a"
@@ -118,6 +121,11 @@ export function FusionPreviewCard({ name, types, stats, moves, level, spriteSrc,
                             </div>
                         )
                     })}
+                </div>
+            )}
+            {pieces && pieces.length > 0 && (
+                <div style={{ fontSize: 10, opacity: 0.9, lineHeight: 1.45, borderTop: "1px solid rgba(124,79,192,0.3)", paddingTop: 7 }}>
+                    {pieces.map((line, i) => <div key={i}>{line}</div>)}
                 </div>
             )}
             {moves.length > 0 && (

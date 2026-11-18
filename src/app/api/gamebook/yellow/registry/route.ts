@@ -14,6 +14,7 @@ import { parseSave } from "@/lib/gamebook/yellow/storage/save"
 import { SPECIES } from "@/lib/gamebook/yellow/data/species"
 import { activeClanOf } from "@/lib/gamebook/yellow/clanFervor"
 import { withImpliedAncre } from "@/lib/gamebook/yellow/data/boatArena"
+import { equippedPieceOf } from "@/lib/gamebook/yellow/data/artisane"
 
 export const dynamic = "force-dynamic"
 
@@ -43,9 +44,13 @@ export async function GET() {
             const s = parseSave(r.flags)
             // ÉQUIPE COURANTE (pas le run-1 gelé) : le top-level est le monde LIVE ; l'équipe active d'un joueur en
             // run 2/3 est imbriquée dans ngplusWorld/run3World → on expose le monde ACTIF pour un vrai reflet.
-            const activeTeam = s.activeWorld === "ngplus" && s.ngplusWorld ? s.ngplusWorld.team
-                : s.activeWorld === "run3" && s.run3World ? s.run3World.team
-                : s.team
+            const activeSave = s.activeWorld === "ngplus" && s.ngplusWorld ? s.ngplusWorld
+                : s.activeWorld === "run3" && s.run3World ? s.run3World
+                : s
+            const activeTeam = activeSave.team
+            // ARTISANE (Sartay, 18/11/2026) : le reflet porte les PIÈCES du joueur, lues dans le sac (craftedItems) du MÊME monde
+            //   que l'équipe servie, effectives et bornées (equippedPieceOf). Aucun autre champ du sac n'est exposé.
+            const pieces = activeSave.craftedItems
             return {
                 userId: r.userId,
                 nickname: r.user?.nickname ?? "?",
@@ -54,12 +59,16 @@ export async function GET() {
                 // MIROIR à PLEINE PUISSANCE : on expose la VRAIE force du joueur (EV entraînés, points Saiyan `allocated`,
                 //   IV, moveset/CT réels, objets tenus) — pas seulement espèce+niveau — pour que son reflet IA soit au
                 //   niveau du joueur (et active ses pilotes d'archétype via les moves équipés). Lecture seule, contexte fermé.
-                team: activeTeam.map((m) => ({
-                    speciesId: m.speciesId, level: m.level, nickname: m.nickname ?? null, shiny: m.shiny,
-                    ev: m.ev, allocated: m.allocated, ivs: m.ivs,
-                    moves: m.moves.map((x) => x.moveId),
-                    heldItem: m.heldItem, heldItem2: m.heldItem2,
-                })),
+                team: activeTeam.map((m) => {
+                    const piece = equippedPieceOf(pieces, m) // ARTISANE : pièce équipée liée à SON uid (rien → aucune clé)
+                    return {
+                        speciesId: m.speciesId, level: m.level, nickname: m.nickname ?? null, shiny: m.shiny,
+                        ev: m.ev, allocated: m.allocated, ivs: m.ivs,
+                        moves: m.moves.map((x) => x.moveId),
+                        heldItem: m.heldItem, heldItem2: m.heldItem2,
+                        ...(piece ? { signatureItem: piece } : {}),
+                    }
+                }),
                 // DAEMONS CUSTOM du joueur (specs) → le SPECTATEUR les enregistre pour RÉSOUDRE l'espèce (sprite +
                 //   combat du reflet) au lieu de la jeter. Sans ça, un Daemon custom/canonisé d'un autre joueur = MISSINGNO.
                 customDaemons: s.customDaemons ?? [],

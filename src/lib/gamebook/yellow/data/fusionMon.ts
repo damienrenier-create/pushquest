@@ -2,12 +2,13 @@
 //
 // FUSION — construction du BattleMon FUSIONNÉ (construct de combat éphémère) à partir de 2 Daemons.
 // Branche le module PUR (fusionSpecies : la génétique) sur le moteur : espèce custom éphémère + instance figée
-// (frozenStats à 5 stats — UNE seule Spéciale, comme tout Daemon —, moveset, objet tenu). JAMAIS persisté, JAMAIS au dex.
+// (frozenStats à 5 stats — UNE seule Spéciale, comme tout Daemon —, moveset, objet tenu, pièces de l'Artisane des parents
+// portées PAR-DESSUS les stats figées). JAMAIS persisté, JAMAIS au dex.
 //
 // Cycle de vie : buildFusion() enregistre l'espèce → à la fin du combat, unregisterCustomSpecies([speciesId]).
 // Les 2 Daemons parents ne sont PAS mutés (l'instance fusionnée est neuve).
 
-import { computeFusion, specialFusionForIds, recoloredMoveTypes, type FusionParent, type FusionResult } from "./fusionSpecies"
+import { computeFusion, specialFusionForIds, recoloredMoveTypes, fusePieces, type FusionParent, type FusionResult } from "./fusionSpecies"
 import { getSpecies, registerCustomSpecies, unregisterCustomSpecies } from "./species"
 import { officialFusionForParents } from "./officialFusions"
 import { MISSINGNO_SPRITE } from "./fusionSprite"
@@ -16,38 +17,35 @@ import { createMonInstance } from "../battle/factory"
 import { fullStats } from "../battle/stats"
 import type { MonInstance, SpeciesData, StatKey } from "../battle/types"
 import { getMove } from "./moves"
+import { sanitizePiece } from "./artisane"
 
-/** Stats du parent pour la fusion, objet SIGNATURE de l'Artisane COMPRIS (décision Sartay 10/09).
- *  POURQUOI un helper : `fullStats` n'applique un signature NON-PV que si `inst.sigActive === true` — un jet posé
- *  PAR TOUR par le moteur. Or on calcule ici HORS COMBAT, et la fusion FIGE ensuite ses stats (frozenStats) : sans
- *  ça, la pièce forgée était purement et simplement ignorée par la fusion.
- *  VALEUR ESPÉRÉE (pct × précision) plutôt que pct plein : la fusion ne peut pas re-tirer la précision à chaque
- *  tour, donc on l'intègre en moyenne. Ça ferme aussi l'exploit « forger +40 % à 20 % de précision sur un Daemon
- *  bidon, puis fusionner pour un +40 % PERMANENT ». Les PV sont déjà appliqués par fullStats (toujours actifs) et
- *  l'Esquive n'est pas une base-stat (gérée dans accuracy.ts) → les deux sont exclus ici. */
-function parentStatsWithSignature(inst: MonInstance, sp: SpeciesData): Record<StatKey, number> {
-    const s = { ...fullStats(inst, sp) }
-    const sig = inst.signatureItem
-    if (!sig || sig.stat === "hp" || sig.stat === "eva") return s
-    const k = sig.stat as StatKey
-    const prec = Math.max(0, Math.min(100, sig.precision)) / 100
-    s[k] = Math.floor(s[k] * (1 + (sig.pct / 100) * prec))
-    return s
+/** Stats GÉNÉTIQUES du parent : ses stats finales SANS AUCUNE pièce de l'Artisane (ni PV, ni autre, ni drapeau de tirage).
+ *  (Sartay, 18/11/2026 — « fusion = comme sur le Daemon ».) Remplace l'ancien parentStatsWithSignature (10/09), qui fondait la
+ *  pièce dans les stats du parent à sa VALEUR ESPÉRÉE (pct × précision) : l'effet était dilué par les poids génétiques (+40 %
+ *  donnait +15 à +27 %), la pièce pouvait faire baisser une autre stat, changer le TYPE ou les quatre attaques de la fusion, et
+ *  l'Esquive ne passait jamais. Désormais la pièce n'entre PAS dans la génétique : la fusion la PORTE (buildFusion), avec son
+ *  pourcentage entier et sa précision, tirée à chaque tour comme sur le Daemon seul (l'exploit « +40 % permanent » n'existe donc
+ *  plus : la précision est rejouée à chaque tour). Calcul sur une COPIE : l'instance du parent n'est jamais touchée. */
+function parentGeneticStats(inst: MonInstance, sp: SpeciesData): Record<StatKey, number> {
+    return { ...fullStats({ ...inst, signatureItem: undefined, signatureItem2: undefined, sigActive: undefined, sigActive2: undefined }, sp) }
 }
 
-/** FusionParent depuis une instance réelle : stats FINALES (via fullStats), types, moves actuels, objet tenu. */
+/** FusionParent depuis une instance réelle : stats FINALES (via fullStats) SANS pièce, types, moves actuels, objet tenu, et la
+ *  pièce de l'Artisane à part (bornée, I4 — c'est celle que le sac a reposée sur l'instance, donc déjà effective). */
 export function fusionParentFromInstance(inst: MonInstance): FusionParent {
     const sp = getSpecies(inst.speciesId)
     if (!sp) throw new Error(`Espèce inconnue: ${inst.speciesId}`)
+    const piece = sanitizePiece(inst.signatureItem)
     return {
         name: sp.name,
         types: sp.types,
-        stats: parentStatsWithSignature(inst, sp),
+        stats: parentGeneticStats(inst, sp),
         level: inst.level,
         moves: inst.moves.map((m) => m.moveId),
         heldItem: inst.heldItem,
         speciesId: inst.speciesId, // FUSIONS SPÉCIALES + synergies (panthères/mimimoy/merorem×tonytony)
         shiny: inst.shiny,         // 2 parents shiny → génétique 0,8/0,6 + fusion dorée
+        ...(piece ? { piece } : {}), // ARTISANE : portée par la fusion, jamais dans la génétique
     }
 }
 
@@ -89,7 +87,8 @@ export interface BuiltFusion { instance: MonInstance; speciesId: string; result:
  *  combat figée (frozenStats à 5 stats — Spéciale unique —, moveset, objet tenu). À DÉTRUIRE après le combat via
  *  disposeFusion(speciesId). Les 2 parents ne sont pas touchés. */
 export function buildFusion(a: MonInstance, b: MonInstance, opts?: { name?: string; moves?: string[]; sprite?: string }): BuiltFusion {
-    const result = computeFusion(fusionParentFromInstance(a), fusionParentFromInstance(b))
+    const pa = fusionParentFromInstance(a), pb = fusionParentFromInstance(b)
+    const result = computeFusion(pa, pb)
     const id = fusionSpeciesId(a, b)
     // Fusion JOUEUR (aucun override curé) : reconnaît une fusion OFFICIELLE (même paire de parents, ordre indifférent)
     //   → reprend son NOM + SPRITE dédiés. Sinon le sprite = MissingNo (JAMAIS celui d'un parent). Les fusions curées
@@ -101,7 +100,8 @@ export function buildFusion(a: MonInstance, b: MonInstance, opts?: { name?: stri
     const sprite = opts?.sprite ?? official?.sprite ?? getFusionSpriteFromMemory(a.speciesId, b.speciesId) ?? MISSINGNO_SPRITE
     // moveset : dérivé du moteur (fusions du joueur) OU curé à la main (opts.moves — les fusions de la Ligue).
     const moves = opts?.moves ?? result.moves
-    registerCustomSpecies([buildFusionSpecies(id, result, sprite, [a.speciesId, b.speciesId], name, opts?.moves)])
+    const species = buildFusionSpecies(id, result, sprite, [a.speciesId, b.speciesId], name, opts?.moves)
+    registerCustomSpecies([species])
     const instance = createMonInstance(id, result.level, { moveIds: [...moves], owned: false })
     applyFusionStats(instance, result)
     if (a.shiny && b.shiny) instance.shiny = true // ✨ FUSION DORÉE : 2 parents shiny → résultat shiny (+ génétique 0,8/0,6 déjà appliquée)
@@ -130,6 +130,17 @@ export function buildFusion(a: MonInstance, b: MonInstance, opts?: { name?: stri
     //   data/heldItems.ts COMBINENT les 2 effets (le moteur lit ces helpers → aucune touche à engine.ts).
     if (result.heldItems[0]) instance.heldItem = result.heldItems[0]
     if (result.heldItems[1]) instance.heldItem2 = result.heldItems[1]
+    // PIÈCES DE L'ARTISANE (Sartay, 18/11/2026 — « fusion = comme sur le Daemon ») : le fusionné PORTE la pièce de chacun de ses
+    //   parents, telle quelle (pourcentage entier, précision effective), tirée à chaque tour par le moteur, Esquive comprise.
+    //   signatureItem = celle de A, sinon celle de B ; signatureItem2 = celle de B quand A en a une. Les stats figées restent
+    //   GÉNÉTIQUES (sans pièce, I2) : fullStats applique les pièces par-dessus. Fusions curées (Ligue, boss, épreuve) : parents
+    //   sans pièce → rien n'est posé, instance identique à avant.
+    const [p1, p2] = fusePieces(pa, pb)
+    if (p1) {
+        instance.signatureItem = p1
+        if (p2) instance.signatureItem2 = p2
+        instance.currentHp = fullStats(instance, species).hp // PV max RÉEL (pièce PV comprise) : la fusion entre à PV pleins
+    }
     return { instance, speciesId: id, result }
 }
 

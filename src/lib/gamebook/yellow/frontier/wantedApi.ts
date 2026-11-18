@@ -3,6 +3,11 @@
 // USINE — MARKET « WANTED » (face demande) : client de /api/gamebook/yellow/wanted.
 //   Reps : pour les actions de l'ACHETEUR (contre-offre / acceptation d'un prix vendeur), le CLIENT ajuste sa save
 //   AVANT l'appel (rendre l'ancien blocage + débiter le nouveau). Le serveur route le reste via livraisons.
+//   ARTISANE (Sartay, 18/11/2026, D3) : le Daemon proposé part avec sa pièce — `{ mon, piece }` (tradePayloadOf), rangée par le
+//   serveur dans le JSON livré à l'acheteur (packTradedMon).
+
+import type { MonInstance } from "../battle/types"
+import { tradePayloadOf } from "../store/playerStore"
 
 const BASE = "/api/gamebook/yellow/wanted"
 
@@ -29,7 +34,7 @@ async function post(body: Record<string, unknown>): Promise<any> {
 
 export const postWanted = (speciesId: string, priceKind: PriceKind, price: number, note?: string) => post({ action: "postWanted", speciesId, priceKind, price, note: note ?? "" })
 export const cancelWanted = (wantedId: string) => post({ action: "cancelWanted", wantedId })
-export const offerWanted = (wantedId: string, mon: unknown, price: number) => post({ action: "offerWanted", wantedId, mon, price })
+export const offerWanted = (wantedId: string, mon: MonInstance, price: number) => post({ action: "offerWanted", wantedId, ...tradePayloadOf(mon), price })
 export const counterWanted = (offerId: string, price: number) => post({ action: "counterWanted", offerId, price })
 export const cancelOffer = (offerId: string) => post({ action: "cancelOffer", offerId })
 export const acceptWanted = (offerId: string) => post({ action: "accept", offerId })

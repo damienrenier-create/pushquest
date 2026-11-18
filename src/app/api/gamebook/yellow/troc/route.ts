@@ -13,12 +13,18 @@
 //  POST claim                → RENVOIE les livraisons (sans supprimer). POST ackClaim {ids} → supprime après application.
 //
 // Pattern gaté `(prisma as any).tradeListing/…` : compile avant db:push, NEUTRE tant que les tables n'existent pas.
+//
+// ARTISANE (Sartay, 18/11/2026, D3) — la pièce PART AVEC SON DAEMON : deposit/offer reçoivent `{ mon, piece }`. Le snapshot
+//   gardé (monJson) = le Daemon SANS aucun champ de pièce (un signatureItem n'est jamais cru) + sa pièce BORNÉE sous
+//   TRADE_PIECE_KEY (packTradedMon). Il est livré tel quel au receveur, qui la range dans son sac (addTradedMonToPc) ; le
+//   donneur la perd à sa propre livraison (removeTradedMon). Aucune colonne ni migration : tout tient dans monJson.
 
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import prisma from "@/lib/prisma"
 import { isNexusYellowEnabled } from "@/lib/gamebook/yellow/featureFlag"
+import { packTradedMon } from "@/lib/gamebook/yellow/data/artisane"
 
 export const dynamic = "force-dynamic"
 
@@ -72,7 +78,7 @@ export async function POST(req: NextRequest) {
             const count = await L.count({ where: { ownerId: auth.userId } })
             if (count >= MAX_LISTINGS) return NextResponse.json({ ok: false, reason: "full" }, { status: 200 })
             const wantNote = (typeof body.wantNote === "string" ? body.wantNote : "").slice(0, 120).trim()
-            const listing = await L.create({ data: { ownerId: auth.userId, ownerNickname: auth.nickname, ownerUid: body.mon.uid, monJson: body.mon, wantNote } })
+            const listing = await L.create({ data: { ownerId: auth.userId, ownerNickname: auth.nickname, ownerUid: body.mon.uid, monJson: packTradedMon(body.mon, body.piece), wantNote } })
             return NextResponse.json({ ok: true, listing })
         }
 
@@ -97,7 +103,7 @@ export async function POST(req: NextRequest) {
             const listing = await L.findUnique({ where: { id: listingId } })
             if (!listing) return NextResponse.json({ ok: false, reason: "gone" }, { status: 200 })
             if (listing.ownerId === auth.userId) return NextResponse.json({ error: "Own listing" }, { status: 400 })
-            const offer = await O.create({ data: { listingId, ownerId: listing.ownerId, offererId: auth.userId, offererNickname: auth.nickname, offererUid: body.mon.uid, monJson: body.mon } })
+            const offer = await O.create({ data: { listingId, ownerId: listing.ownerId, offererId: auth.userId, offererNickname: auth.nickname, offererUid: body.mon.uid, monJson: packTradedMon(body.mon, body.piece) } })
             return NextResponse.json({ ok: true, offer })
         }
 

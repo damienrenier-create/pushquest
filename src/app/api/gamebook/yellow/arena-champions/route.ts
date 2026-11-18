@@ -64,6 +64,8 @@ export async function POST(req: NextRequest) {
     try { body = await req.json() } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }) }
     const badgeId = typeof body.badgeId === "string" ? body.badgeId : ""
     if (!isValidBadge(badgeId)) return NextResponse.json({ error: "Invalid badge" }, { status: 400 })
+    // ARTISANE (Sartay, 18/11/2026) : équipe stockée telle quelle (aucune liste blanche) → la pièce gelée (signatureItem) passe, au
+    //   POST comme au GET ; le client la reborne à la reconstruction (championToInstance) avant tout combat.
     const team = Array.isArray(body.team) ? body.team.slice(0, 6) : []
 
     try {

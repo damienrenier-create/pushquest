@@ -46,7 +46,7 @@ import { RUN3_BOSS_TEAMS } from "../data/run3Bosses"
 import { getPokedex, markCaught } from "./pokedexStore"
 import { getPlayer as getPlayerSave, healAllTeam, claimPastaGodGift, setChosenAvatar, claimFishingRod, isTrainerDefeated, markTrainerDefeated, clearTrainerMarker, setDailyMarker, isTrainerRematched, resetLigueProgress, resetFusionLeagueProgress, aceBattleLevel, aceTeamSizeFor, aceAvailableToday, grantReps, grantBonusEnergyUncapped, logEnergyIncome, executeTrade, applyTradeEvolution, markCaveTradeDone, markGoshHintHeard, orcalineNextLevel, orcalineAvailableToday, orcalineWinsCount, sageAvailableToday, pnj5WinsCount, addItem, spendReps, getActiveWorld, effectiveRunWorld, getNgplusNemesisSpeciesId, getRun3AceNemesis, getRun3ThirdStarter, bumpStat, isBerrySecretKnown, setBerrySecretKnown, harvestBerryTree, evolveMagmatorWithChen, markMimimoyReturned, bumpMimimoyAppearances, markCaughtThisRun, clearForcedEncounter, setFusionLeagueCarry, clearFusionLeagueCarry, setFusionRoster, armGalijahByDex, isGalijahArmed, poseGalijahEncounter, combatLockedByDebt, pushupDebtRemaining, beginFusionLeagueTry, getFusionChampionRoster, ananasAvailable, ananasVariant, markAnanasStarted, getAnanasPeakLevel, hasSurfCt, grantSurfCt, surferRematchAvailableToday, galijahCanAppear, markGalijahAppeared, galijahTier, galijahStrengthTier, getGalijahDaily, setGalijahDaily, GALIJAH_TIER_LEVELS, GALIJAH_TIER_EVPCT, getGameMode, getClansEverJoined, getClan, claimChenGift, chenGiftsRemaining, ownCreationNemesisSpecies, getCurrentPlayerId, getShinyWish, setShinyWish, setShinyPopMessage, getDexWish, setDexWish, armForcedEncounter, forcedEncounterSlotFree, getShinyFrenzy, getThief, commitTheft, thiefVictimsNow, thiefFrenzyChance, thiefMustStayHidden } from "./playerStore"
 import { berryAtTile, BERRY_MAP_IDS } from "../data/berryTrees"
-import { getFusionChampionAvatar, aceWinsCount } from "./playerStore"
+import { getFusionChampionAvatar, aceWinsCount, carriedPiece } from "./playerStore"
 import { avatarFilter } from "../data/avatars"
 import { currentVilleJauneTip } from "../data/villeJauneTips"
 import { recordCalepinTip } from "./calepinStore"
@@ -81,7 +81,7 @@ import { SYLVEBARBE_BLOCK_MAP, inSylvebarbeBlock, sudGateBlockedByRun, SUD_GATE_
 import { ANANAS_NPC_ID, ANANAS_TRAINER_ID, buildAnanasTeam, ananasTargetLevel, ananasIntroLines, ANANAS_NO_TEAM_LINES } from "../data/ananas"
 import { repsUnit, notEnoughReps } from "../data/energyWords"
 import { FASHION_VICTIM_NPC_ID, FASHION_VICTIM_MAP, FASHION_SPOTS, FASHION_VICTIM_SPRITES, FASHION_VICTIM_LINES, FASHION_ROD_GIFT_LINES, FASHION_ROD_GIFT_LINES_FUN, FASHION_POST_GAG_SPRITE, FASHION_PRICES, FASHION_REVERT_MARKER, FV_RESET_NICKS, FV_RESET_MARKER, isValidAvatar, avatarSheet, encodeAvatar, personalFashionOffer, randomFashionSeed, fashionRevertCost, isSurfOutfit, SURF_OUTFIT_DEX_HINT } from "../data/avatars"
-import { ARTISANE_NPC_ID, ARTISANE_MAP, ARTISANE_SPOTS, ARTISANE_LINES } from "../data/artisane"
+import { ARTISANE_NPC_ID, ARTISANE_MAP, ARTISANE_SPOTS, ARTISANE_LINES, pnjTradeOfferLines } from "../data/artisane"
 import { fishingLevel, fishingShinyChance, rollBiteTime, fishingTier, fishingRareOfHour, fishingRareOfMap, fishingRareLevelFor, fishingRareLevel, fishingCommon, fishingReelBonus, fishingBaseIvs, FISHING_TUTORIAL, FISHING_TUTORIAL_MARKER, FISHING_MAX_WAIT_SEC, FISHING_ROD_ITEM_ID, GEAUCKE_ID, GEAUCKE_LEVEL } from "../data/fishing"
 import { GEKROC_NPC_ID, GEKROC_NO_TEAM_LINES, buildGekroc, gekrocName, gekrocIntroLines, gekrocDoneLines } from "../data/gekroc"
 import { SYLVEBARBE_NPC_ID, SYLVEBARBE_INTRO_LINES, SYLVEBARBE_DONE_LINES, SYLVEBARBE_NO_FLUTE_LINES, SYLVEBARBE_NO_TEAM_LINES, buildSylvebarbe, FLUTE_GIVE_LINES } from "../data/sylvebarbe"
@@ -493,7 +493,9 @@ export function restoreFusionGauntletFromCarry(): boolean {
         const parents = (f.instance as { fusionParents?: [string, string] }).fusionParents
         const w = parents ? wear.get(pairKey(parents[0], parents[1])) : undefined
         if (!w) continue
-        f.instance.currentHp = Math.max(0, Math.min(f.instance.currentHp, w.hp)) // jamais soigné au-dessus du max
+        // jamais soigné au-dessus du max — max RÉEL : buildFusion pose les pièces des parents et met currentHp au PV max pièce PV
+        //   comprise (Sartay, 18/11/2026), donc une fusion porteuse reprend bien son usure au-delà de ses PV figés.
+        f.instance.currentHp = Math.max(0, Math.min(f.instance.currentHp, w.hp))
         f.instance.status = w.status as typeof f.instance.status
         f.instance.statusCounter = w.statusCounter
         for (const mv of f.instance.moves) if (w.pp[mv.moveId] != null) mv.pp = Math.max(0, w.pp[mv.moveId])
@@ -946,6 +948,8 @@ function launchFusionLeague(trainerId: string, trainer: TrainerData): ActiveDial
         // SALLE ULTIME — TON REFLET : reconstruit ton équipe de fusion GELÉE du palier PRÉCÉDENT (argent affronte ton
         //   bronze, or affronte ton argent). Reflet INCAPTURABLE (owned:false). Sécurité anti-soft-lock : si le roster
         //   gelé est vide/illisible (ex. save d'avant la feature), on renvoie à l'Autel (le boss aura sacré en fallback).
+        //   ARTISANE (Sartay, 18/11/2026) : les parents gelés gardent leurs pièces à travers la save (bornées, parseSave) →
+        //   buildFusion les fait porter au reflet, comme à ta fusion le jour du sacre. Roster gelé sans pièce : reflet sans pièce.
         const tier = activeFusionTier((m) => isTrainerDefeated(m))
         const flat = getFusionChampionRoster(previousFusionTier(tier) ?? "bronze")
         const reflet: BuiltFusion[] = []
@@ -1301,7 +1305,7 @@ function doHhTrade(giveUid: string): ActiveDialogue | null {
     const received = createMonInstance(receiveId, owner.level, { owned: true })
     received.statPoints = owner.statPoints ?? 0 // préserve l'investissement Saiyan (Rochison trade-évo ET Morrow)
     if (owner.shiny) { received.shiny = true; markTrainerDefeated("ach_trade_shiny") } // NE JAMAIS détruire un shiny à l'échange (héritage brillance) + HAUT FAIT run 2
-    executeTrade(giveUid, received)      // retire le Roctaur, ajoute le reçu (Morrow ou Rochison)
+    executeTrade(giveUid, received)      // retire le Roctaur, ajoute le reçu (Morrow ou Rochison) ; sa pièce de l'Artisane est perdue (D3, 18/11/2026)
     applyTradeEvolution(received.uid)    // Morrow/Rochison ne trade-évoluent pas plus loin → no-op (défensif)
     persistYellowSave()
     return {
@@ -1345,7 +1349,7 @@ function doCaveTrade(giveUid: string): ActiveDialogue | null {
     const received = createMonInstance(cfg.receive, owner.level, { owned: true })
     received.statPoints = owner.statPoints ?? 0 // préserve les points Saiyan
     if (owner.shiny) { received.shiny = true; markTrainerDefeated("ach_trade_shiny") } // NE JAMAIS détruire un shiny à l'échange + HAUT FAIT run 2
-    executeTrade(giveUid, received)             // retire le donné, ajoute le reçu
+    executeTrade(giveUid, received)             // retire le donné, ajoute le reçu ; sa pièce de l'Artisane est perdue (D3, 18/11/2026)
     markCaveTradeDone()                          // échange unique (per-monde) → ne se reproposera plus
     if (r3) markTrainerDefeated(CAVE_TRADE_R3_MARKER) // le BON échange du run 3 est fait (répare les rejeux touchés par l'ancien bug)
     persistYellowSave()
@@ -3410,7 +3414,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
                 set({ dialogue: { npcId: npc.id, npcName: npc.name, lineIndex: 0, lines: ngplus ? HH_TRADER_NEED_LINES : HH_TRADER_NEED_LINES_RUN1 } })
                 return
             }
-            set({ dialogue: { npcId: npc.id, npcName: npc.name, lines: ngplus ? HH_TRADER_OFFER_LINES : HH_TRADER_OFFER_LINES_RUN1, lineIndex: 0 }, pendingHhTrade: give.uid })
+            // (Sartay, 18/11/2026, D3) le Daemon cédé porte une pièce de l'Artisane → « elle sera perdue », dit AVANT le Ⓐ/Ⓑ.
+            set({ dialogue: { npcId: npc.id, npcName: npc.name, lines: pnjTradeOfferLines(ngplus ? HH_TRADER_OFFER_LINES : HH_TRADER_OFFER_LINES_RUN1, carriedPiece(give.uid)), lineIndex: 0 }, pendingHhTrade: give.uid })
             return
         }
 
@@ -3427,7 +3432,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
                 set({ dialogue: { npcId: npc.id, npcName: npc.name, lineIndex: 0, lines: cfg.need } })
                 return
             }
-            set({ dialogue: { npcId: npc.id, npcName: npc.name, lines: cfg.offer, lineIndex: 0 }, pendingCaveTrade: give.uid })
+            // (Sartay, 18/11/2026, D3) le Daemon cédé porte une pièce de l'Artisane → « elle sera perdue », dit AVANT le Ⓐ/Ⓑ.
+            set({ dialogue: { npcId: npc.id, npcName: npc.name, lines: pnjTradeOfferLines(cfg.offer, carriedPiece(give.uid)), lineIndex: 0 }, pendingCaveTrade: give.uid })
             return
         }
 

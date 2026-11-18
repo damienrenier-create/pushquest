@@ -62,6 +62,9 @@ export function useRun2Ghosts(mapId: string, myUserId: string, myLevel: number):
                     const pos = spots[list.length]
                     if (!pos) break // déjà 5 → on s'arrête (les autres attendront une place)
                     seen.add(uid)
+                    // ARTISANE (Sartay, 18/11/2026) : l'équipe passe TELLE QUELLE, pièces de l'Artisane comprises (ChampionMon.signatureItem,
+                    //   gravées au sacre). Copie venue du serveur → bornée à la reconstruction (championToInstance), point de passage
+                    //   unique vers le combat ; le fantôme tire alors sa pièce à chaque tour, comme l'original.
                     list.push({ userId: uid, nickname: c.nickname, x: pos[0], y: pos[1], avatar: c.avatar ?? undefined, team: c.team })
                 }
                 setGhosts(list)

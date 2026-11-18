@@ -21,17 +21,23 @@ import { SPECIES, getSpecies, CANONICAL_NEMESIS, CANONIZED_CUSTOM_ALIAS } from "
 import { CRAFTED_SHINY_IDS } from "./craftedShinies"
 import { getMove } from "./moves"
 import type { PokeType, StatKey } from "../battle/types"
+import type { PieceData } from "./artisane"
 
 /** Un parent de fusion : stats FINALES (leveled) en usage réel — base en test. `types[0]` = type primaire. */
 export interface FusionParent {
     name: string
     types: readonly PokeType[]
+    /** (Sartay, 18/11/2026) Stats SANS AUCUNE pièce de l'Artisane : c'est la génétique (poids, type, attaques, parent rapide)
+     *  qui les lit, et une pièce ne la touche jamais. La pièce voyage à part (`piece`), portée telle quelle par la fusion. */
     stats: Readonly<Record<StatKey, number>>
     level: number
     moves: readonly string[]   // ids des attaques ACTUELLES du parent (ordre = slots 1..4)
     heldItem?: string          // objet tenu (id) — le fusionné hérite de ceux de ses parents
     speciesId?: string         // id d'espèce — sert aux FUSIONS SPÉCIALES + synergies (panthères, mimimoy). Optionnel (repli : génétique normale).
     shiny?: boolean            // parent SHINY — si les DEUX parents sont shiny → génétique 0.8/0.6 + fusion dorée.
+    /** ARTISANE (Sartay, 18/11/2026 — « fusion = comme sur le Daemon ») : la pièce EFFECTIVE et bornée du parent (lue sur son
+     *  instance). Hors génétique : la fusion la PORTE (pourcentage entier, même précision, tirée à chaque tour, Esquive comprise). */
+    piece?: PieceData
 }
 
 /** Bloc de stats du fusionné : 5 stats classiques (une SEULE Spéciale, comme tout Daemon — pas de split SpA/SpD). */
@@ -376,6 +382,13 @@ export function fuseMoves(a: FusionParent, b: FusionParent): string[] {
  *  ⚠️ L'APPLICATION de 2 objets en combat est une capacité moteur à ajouter (Inc.1+) — ici on ne fait que la liste. */
 export function fuseHeldItems(a: FusionParent, b: FusionParent): string[] {
     return [a.heldItem, b.heldItem].filter((x): x is string => !!x)
+}
+
+/** ARTISANE (Sartay, 18/11/2026) — pièces PORTÉES par le fusionné : celle de A puis celle de B (0, 1 ou 2), copies neuves.
+ *  Comme les objets tenus : 1re → signatureItem, 2e → signatureItem2. N'entrent JAMAIS dans la génétique (fuseStats,
+ *  fuseTypes, fuseMoves lisent `stats`, sans pièce). computeFusion ne les lit pas : c'est buildFusion qui les pose. */
+export function fusePieces(a: FusionParent, b: FusionParent): PieceData[] {
+    return [a.piece, b.piece].filter((p): p is PieceData => !!p).map((p) => ({ ...p }))
 }
 
 /** Table stat-représentative par type = la stat où le type dépasse LE PLUS la moyenne globale du roster (le

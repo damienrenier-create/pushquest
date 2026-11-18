@@ -84,6 +84,8 @@ export async function POST(req: NextRequest) {
     let body: { team?: unknown; world?: unknown }
     try { body = await req.json() } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }) }
     // L'équipe est gelée côté client (ChampionMon[]) ; on la stocke telle quelle (bornée), sans la croire pour autre chose.
+    // ARTISANE (Sartay, 18/11/2026) : aucune liste blanche ici → la pièce gelée (signatureItem) passe telle quelle, au POST comme
+    //   au GET ; le client la reborne à la reconstruction (championToInstance) avant tout combat.
     const team = Array.isArray(body.team) ? body.team.slice(0, 6) : []
     try {
         const lc = (prisma as any).leagueChampion // tables gated, créées par db:push

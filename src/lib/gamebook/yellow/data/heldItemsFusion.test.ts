@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest"
 import fs from "node:fs"
 import path from "node:path"
 import { HELD_ITEMS, heldStatMult, heldOutgoingDmgMult, heldIncomingDmgMult, heldEffect, consumeHeldConsumable } from "./heldItems"
-import { buildFusion, disposeFusion } from "./fusionMon"
+import { buildFusion, disposeFusion, fusionParentFromInstance } from "./fusionMon"
+import { fusionPieceLine } from "./artisane"
 import { createMonInstance } from "../battle/factory"
 
 // OBJETS TENUS — un FUSIONNÉ hérite des 2 objets de ses parents (heldItem + heldItem2). Les helpers les COMBINENT
@@ -12,17 +13,38 @@ const lefto = all.find((i) => i.leftoversFrac)!            // Restes (leftoversF
 const boost = all.find((i) => i.typeBoost && !i.species)!  // objet de type (+10 %, sans verrou d'espèce)
 
 describe("Atelier de fusion : les objets hérités sont affichés (Zyran, 17/11/2026)", () => {
-    it("chaque fusion montre l'objet tenu de ses deux parents (baies comprises), la pièce de l'Artisane, ou le mode d'emploi", () => {
+    // ⚠️ CONTRAT CHANGÉ le 18/11/2026 (« que toutes les pièces de l'Artisane fonctionnent pour de vrai », décision D1 de Sartay).
+    //   AVANT : la pièce d'un parent était fondue dans ses stats à sa valeur espérée (parentStatsWithSignature, supprimée), d'où
+    //   « déjà dans les stats », et l'Esquive ne passait pas (« l'Esquive ne passe pas »). Ce test figeait ces deux textes.
+    //   DEPUIS : la fusion PORTE la pièce de chacun de ses parents (même %, même précision, tirée à chaque tour, Esquive comprise).
+    //   La ligne la décrit telle quelle, lue sur l'instance parent (fusionParentFromInstance → piece, la source du calcul).
+    it("chaque fusion montre l'objet tenu de ses deux parents (baies comprises), la pièce de l'Artisane PORTÉE, ou le mode d'emploi", () => {
         const src = fs.readFileSync(path.join(process.cwd(), "src/app/gamebook/yellow/YellowDevClient.tsx"), "utf8")
         const i = src.indexOf("🎒 OBJETS HÉRITÉS (Sartay, 17/11/2026)")
         expect(i).toBeGreaterThan(0)
         // …dans la boucle des fusions de l'ATELIER (et pas ailleurs).
         expect(src.lastIndexOf("💻 ATELIER DE FUSION", i)).toBeGreaterThan(0)
         const block = src.slice(i, i + 3000)
-        expect(block).toContain("const forged = equippedCraftedItem(m.uid)")
-        expect(block).toContain(`forged.stat === "eva"`)
+        expect(block).toContain("const piece = fusionParentFromInstance(m).piece")
+        expect(block).toContain("fusionPieceLine(piece, carriedPiece(m.uid)?.name, displayName(m))")
         expect(block).toContain("const it = getHeldItem(m.heldItem)")
         expect(block).toContain("🎒 Aucun objet hérité — équipe ses parents (fiche du Daemon → 🎒 Objet tenu)")
+        // Les deux textes devenus FAUX ont disparu de tout le client.
+        expect(src).not.toContain("déjà dans les stats")
+        expect(src).not.toContain("l'Esquive ne passe pas")
+    })
+    it("la ligne d'une pièce portée par la fusion dit son effet réel, Esquive comprise (même source que buildFusion)", () => {
+        const a = createMonInstance("tonytony", 50), b = createMonInstance("cryotyran", 50)
+        a.signatureItem = { stat: "spc", pct: 40, precision: 100 }
+        b.signatureItem = { stat: "eva", pct: 30, precision: 60 }
+        const pa = fusionParentFromInstance(a), pb = fusionParentFromInstance(b)
+        expect(fusionPieceLine(pa.piece!, "Orbe psychique", "Ténèbrir")).toBe("⚒️ Orbe psychique (Ténèbrir) : Spécial +40 % à chaque tour (précision 100 %)")
+        expect(fusionPieceLine(pb.piece!, "Poussière d'ombre", "Cryotyran")).toBe("⚒️ Poussière d'ombre (Cryotyran) : Esquive +30 % à chaque tour (précision 60 %)")
+        // …et la fusion construite porte bien ces deux pièces-là (la ligne ne promet rien d'autre que ce que le combat lit).
+        const f = buildFusion(a, b)
+        expect(f.instance.signatureItem).toEqual(pa.piece)
+        expect(f.instance.signatureItem2).toEqual(pb.piece)
+        disposeFusion(f.speciesId)
     })
     it("les baies sont des objets tenus : la fiche les trouve, la fusion les hérite", () => {
         const berry = Object.values(HELD_ITEMS).find((h) => h.category === "baie")!

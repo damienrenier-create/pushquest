@@ -20,6 +20,7 @@ import { isVanished, isVanishMove, targetsFoe, VANISH_UI } from "@/lib/gamebook/
 import { SHINY_FILTER } from "@/lib/gamebook/yellow/data/shinyFx"
 import { expForLevel } from "@/lib/gamebook/yellow/battle/xp"
 import { ITEMS } from "@/lib/gamebook/yellow/data/items"
+import { PIECE_ACTIVE_TITLE, pieceActiveThisTurn } from "@/lib/gamebook/yellow/data/artisane"
 import AttackFx from "./AttackFx"
 import EncounterTransition from "./EncounterTransition"
 import VictoryCelebration from "./VictoryCelebration"
@@ -276,6 +277,10 @@ export default function BattleScreen() {
     const playbackDone = !stepIsStale && step >= events.length
     const waitingForTap = !playbackDone && events[step]?.kind === "message"
     const shownMsg = lastMessageAt(events, step)
+    // ⚒️ PIÈCE ACTIVE (Sartay, 18/11/2026, relecture) : allumée seulement pendant la LECTURE du tour qui l'a tirée. Le tirage
+    //   a lieu au début de chaque tour, APRÈS le choix du joueur : laissée allumée au menu, l'icône montrait le tirage du tour
+    //   passé, pas celui du tour qui allait se jouer.
+    const pieceLit = !playbackDone
 
     // Pendant le playback : on affiche le Daemon suivi par dispIdx (suit les switchIn),
     // pas l'index final → le Daemon suivant n'apparaît qu'à son annonce.
@@ -573,7 +578,7 @@ export default function BattleScreen() {
                         : <TeamPips team={battle.enemy.team} activeIdx={showEIdx} activeHp={showEHp} align="left" />}
                     {/* key sur l'uid : au switchIn, la barre se REMONTE nette (pas de flash 0→100%).
                         #4 : pendant la fenêtre d'envoi, on montre le PROCHAIN Daemon (showEnemy). */}
-                    <MonInfo key={showEnemy.uid} mon={showEnemy} hp={showEHp} max={showEMax} status={showEStatus} veiled={eVeiled} />
+                    <MonInfo key={showEnemy.uid} mon={showEnemy} hp={showEHp} max={showEMax} status={showEStatus} veiled={eVeiled} pieceOn={pieceLit && !previewEnemy && pieceActiveThisTurn(showEnemy)} />
                 </div>
                 <div style={S.enemySpot}>
                     {!enemyHiddenByBall && <MonSprite mon={showEnemy} facing="front" alive={showEHp > 0} hitKey={shakeE} veiled={eVeiled} />}
@@ -584,7 +589,7 @@ export default function BattleScreen() {
                     <MonSprite mon={player} facing="back" alive={pHp > 0} hitKey={shakeP} victory={playbackDone && playerWon && battle.pvp} veiled={pVeiled} />
                 </div>
                 <div style={S.playerSide}>
-                    <MonInfo key={player.uid} mon={player} self hp={pHp} max={pMax} status={pStatus} veiled={pVeiled} />
+                    <MonInfo key={player.uid} mon={player} self hp={pHp} max={pMax} status={pStatus} veiled={pVeiled} pieceOn={pieceLit && pieceActiveThisTurn(player)} />
                     {!battle.isWild && <TeamPips team={battle.player.team} activeIdx={pIdx} activeHp={pHp} align="right" />}
                 </div>
                 {atkFx && <AttackFx key={atkFx.key} spec={atkFx.spec} attackerSide={atkFx.side} onDone={() => setAtkFx(null)} />}
@@ -808,7 +813,7 @@ const MIN: Record<string, React.CSSProperties> = {
 // Sous-composants
 // ============================================================
 
-function MonInfo({ mon, self, hp, max, status, veiled }: { mon: BattleMon; self?: boolean; hp: number; max: number; status: string; veiled?: boolean }) {
+function MonInfo({ mon, self, hp, max, status, veiled, pieceOn }: { mon: BattleMon; self?: boolean; hp: number; max: number; status: string; veiled?: boolean; pieceOn?: boolean }) {
     const pct = Math.max(0, Math.min(100, (hp / max) * 100))
     const col = pct > 50 ? "#48c048" : pct > 20 ? "#f0c040" : "#e04040"
     // #6 — petite LUEUR discrète de la barre d'XP quand CE Daemon passe un niveau (event moins anodin).
@@ -827,7 +832,9 @@ function MonInfo({ mon, self, hp, max, status, veiled }: { mon: BattleMon; self?
     return (
         <div style={{ ...S.info, alignSelf: self ? "flex-end" : "flex-start" }}>
             <div style={S.infoTop}>
-                <span style={S.monName}>{displayName(mon).toUpperCase()}</span>
+                {/* ⚒️ PIÈCE DE L'ARTISANE active CE tour (Sartay, 18/11/2026) : icône allumée, discrète, sans message par tour.
+                    Rien si elle ne s'est pas activée, ni pour une pièce PV (toujours active, pas de tirage). */}
+                <span style={S.monName}>{displayName(mon).toUpperCase()}{pieceOn && hp > 0 && <span title={PIECE_ACTIVE_TITLE} aria-label={PIECE_ACTIVE_TITLE} style={S.pieceOn}>⚒️</span>}</span>
                 <span style={S.monLvl}>N.{mon.level}</span>
             </div>
             {/* Type(s) du Daemon, juste sous le nom (aide stratégique en combat). */}
@@ -1171,6 +1178,7 @@ const S: Record<string, React.CSSProperties> = {
     infoTop: { display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, fontWeight: 800 },
     monName: { letterSpacing: 0.5, whiteSpace: "nowrap" },
     monLvl: { opacity: 0.8, fontSize: 10 },
+    pieceOn: { marginLeft: 4, fontSize: 10, filter: "drop-shadow(0 0 3px #ffd54a)" }, // ⚒️ pièce de l'Artisane active ce tour (18/11/2026)
     typeRow: { display: "flex", gap: 3, marginTop: 2 },
     typeChip: { fontSize: 7, fontWeight: 700, color: "#fff", padding: "1px 4px", borderRadius: 2, letterSpacing: 0.3, textShadow: "0 1px 1px rgba(0,0,0,0.45)" },
     // Chiffre des PV AU-DESSUS de la barre (aligné à droite) → la barre garde toute sa largeur.

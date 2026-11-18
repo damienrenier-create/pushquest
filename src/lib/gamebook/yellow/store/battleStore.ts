@@ -86,6 +86,8 @@ import { armGalijahByDex, grantMegamonarx, hasMegamonarx } from "./playerStore"
 import { markGenieArcSeen, genesisCaptureLocked } from "./playerStore"
 import { recordFusionLeagueDefeat, snapshotFusionChampionRoster, getFusionChampionRoster } from "./playerStore"
 import { snapshotFusionChampionAvatar } from "./playerStore"
+import { rearmCraftForge } from "./playerStore"
+import { sanitizePiece } from "../data/artisane"
 import { funOnBadge, funOnCapture } from "./playerStore"
 import { champBattlesLeft, recordChampBattle } from "./playerStore"
 import { evolveTeam, type TeamEvolution } from "../progression/evolveTeam"
@@ -454,6 +456,13 @@ function freezeItems(inst: { heldItem?: string; heldItem2?: string }): string[] 
     const items = [inst.heldItem, inst.heldItem2].filter((x): x is string => !!x)
     return items.length ? items : undefined
 }
+/** ARTISANE (Sartay, 18/11/2026) — les PIÈCES portées par une chimère, pour la photo de son sacre / de son trône : bornées (I4),
+ *  rangées dans l'ordre. Les `stats` de la photo restent GÉNÉTIQUES (sans pièce, I2) ; la salle qui la rejoue repose ces pièces
+ *  par-dessus (buildPlatineRoomTeam). Rien (objet vide) pour une chimère sans pièce : la photo est identique à avant. */
+function freezePieces(inst: Pick<MonInstance, "signatureItem" | "signatureItem2">): Pick<FusionChampionMon, "signatureItem" | "signatureItem2"> {
+    const [p1, p2] = [sanitizePiece(inst.signatureItem), sanitizePiece(inst.signatureItem2)].filter((p): p is NonNullable<typeof p> => !!p)
+    return { ...(p1 ? { signatureItem: p1 } : {}), ...(p2 ? { signatureItem2: p2 } : {}) }
+}
 
 /** Nom de l'occupant du couloir qui vient de te battre, capturé AVANT la remise à zéro du parcours. */
 let platineFoeName: string | null = null
@@ -484,7 +493,11 @@ export function startTrainerBattle(
 
 // ════════════════ HALL OF FAME — affronter une équipe de champion FIGÉE ════════════════
 /** Reconstruit un combattant à partir d'un champion figé (ChampionMon) : stats EXACTES du sacre
- *  (frozenStats → fullStats les renvoie telles quelles) + attaques retrouvées par leur NOM. */
+ *  (frozenStats → fullStats les renvoie telles quelles) + attaques retrouvées par leur NOM.
+ *  ARTISANE (Sartay, 18/11/2026) : la PIÈCE gelée avec lui est reposée sur l'instance, BORNÉE (I4 : la copie vient du serveur
+ *  ou de la save) → fullStats l'applique PAR-DESSUS les stats figées (PV toujours, le reste quand le tirage du tour l'allume) et le
+ *  moteur la tire à chaque tour, comme pour l'original. Ses PV courants partent alors du PV max RÉEL (pièce PV comprise). Un
+ *  champion sans pièce est reconstruit exactement comme avant. */
 export function championToInstance(m: ChampionMon, idx: number): MonInstance {
     const moves: MoveSlot[] = m.moves
         .map((name) => getMoveByName(name))
@@ -492,7 +505,7 @@ export function championToInstance(m: ChampionMon, idx: number): MonInstance {
         .slice(0, 4)
         .map((mv) => ({ moveId: mv.id, pp: mv.pp, ppMax: mv.pp }))
     if (moves.length === 0) moves.push({ moveId: "charge", pp: 35, ppMax: 35 }) // garde-fou : jamais sans attaque
-    return {
+    const inst: MonInstance = {
         uid: `hof-${idx}-${m.speciesId}`,
         speciesId: m.speciesId,
         nickname: m.nickname,
@@ -507,14 +520,26 @@ export function championToInstance(m: ChampionMon, idx: number): MonInstance {
         frozenStats: { ...m.stats },
         owned: false,
     }
+    const piece = sanitizePiece(m.signatureItem)
+    if (piece) {
+        inst.signatureItem = piece
+        const sp = getSpecies(m.speciesId)
+        if (sp) inst.currentHp = fullStats(inst, sp).hp // stats figées → l'espèce n'est pas relue, seule la pièce PV compte ici
+    }
+    return inst
 }
 
 /** Gèle une équipe en ChampionMon[] (stats calculées, attaques par nom d'affichage) — même logique que le
- *  snapshot du Hall of Fame, réutilisable (NG+ : fige l'ANCIENNE équipe comme adversaire de fin de Ligue). */
+ *  snapshot du Hall of Fame, réutilisable (NG+ : fige l'ANCIENNE équipe comme adversaire de fin de Ligue).
+ *  ARTISANE (Sartay, 18/11/2026) — I2 : les stats sont calculées SANS AUCUNE pièce (copie sans signatureItem/signatureItem2 ni
+ *  drapeaux du tour), puis la pièce que porte le Daemon (déjà effective : le sac la repose sur l'équipe, I1) est attachée à part,
+ *  bornée. Sinon la pièce PV compterait deux fois (dans les stats figées, puis par-dessus). Daemon sans pièce : gel identique. */
 export function freezeTeam(team: MonInstance[]): ChampionMon[] {
     return team.map((m) => {
         const sp = getSpecies(m.speciesId)
-        const s = sp ? fullStats(m, sp) : { hp: 0, atk: 0, def: 0, spe: 0, spc: 0 }
+        const bare = { ...m, signatureItem: undefined, signatureItem2: undefined, sigActive: undefined, sigActive2: undefined }
+        const s = sp ? fullStats(bare, sp) : { hp: 0, atk: 0, def: 0, spe: 0, spc: 0 }
+        const piece = sanitizePiece(m.signatureItem)
         return {
             speciesId: m.speciesId,
             nickname: m.nickname,
@@ -522,6 +547,7 @@ export function freezeTeam(team: MonInstance[]): ChampionMon[] {
             shiny: m.shiny,
             stats: { hp: s.hp, atk: s.atk, def: s.def, spe: s.spe, spc: s.spc },
             moves: m.moves.map((slot) => getMove(slot.moveId)?.name ?? slot.moveId),
+            ...(piece ? { signatureItem: piece } : {}),
         }
     })
 }
@@ -1650,18 +1676,10 @@ function finishBattle(b: BattleState, newDexEntry: BattleStoreState["newDexEntry
     // 2quater) LIGUE : à chaque victoire d'un membre, on retient le MEILLEUR coup du combat (best-of).
     //          Au sacre du MAÎTRE → Champion + Hall of Fame (équipe + best-of des 5 combats).
     // Équipe GELÉE (ChampionMon[]) au moment d'un sacre — réutilisée par le Hall of Fame Ligue ET Arène.
-    const snapshotTeam = (): ChampionMon[] => getPlayer().team.map((m) => {
-        const sp = getSpecies(m.speciesId)
-        const st = sp ? fullStats(m, sp) : { hp: 0, atk: 0, def: 0, spe: 0, spc: 0 }
-        return {
-            speciesId: m.speciesId,
-            nickname: m.nickname,
-            level: m.level,
-            shiny: m.shiny,
-            stats: { hp: st.hp, atk: st.atk, def: st.def, spe: st.spe, spc: st.spc },
-            moves: m.moves.map((slot) => getMove(slot.moveId)?.name ?? slot.moveId),
-        }
-    })
+    // ARTISANE (Sartay, 18/11/2026) : c'était une copie exacte du corps de freezeTeam ; on l'appelle désormais, pour que le gel
+    //   SANS pièce (I2) + pièce attachée à part soit le même partout (sinon la pièce PV, que l'équipe porte de nouveau après chaque
+    //   combat, entrait dans les stats figées et comptait deux fois). Sortie identique pour une équipe sans pièce.
+    const snapshotTeam = (): ChampionMon[] => freezeTeam(getPlayer().team)
     // ARÈNE — Hall of Fame par gym : si un badge vient d'être gagné, on gèle l'équipe victorieuse.
     const arenaRun: BattleStoreState["arenaRun"] = badgeAwarded ? { badgeId: badgeAwarded, team: snapshotTeam(), world: effectiveRunWorld() } : null
 
@@ -1794,6 +1812,7 @@ function finishBattle(b: BattleState, newDexEntry: BattleStoreState["newDexEntry
                         items: f.result.heldItems.length ? [...f.result.heldItems] : undefined, // objets HÉRITÉS (une baie consommée en route reste gravée)
                         shiny: f.instance.shiny === true,
                         aId: par?.[0], bId: par?.[1],
+                        ...freezePieces(f.instance), // ARTISANE (18/11/2026) : le Maître rejoué porte ses pièces, stats toujours génétiques
                     }
                 })
                 reportPlatineClaim(frozen, getPlayer().chosenAvatar)
@@ -1801,6 +1820,9 @@ function finishBattle(b: BattleState, newDexEntry: BattleStoreState["newDexEntry
                 //   au palmarès de sacre. Il dit « j'ai pris la chaise au moins une fois », PAS « je suis assis dessus »
                 //   — ça, seul le serveur le sait, et ça peut changer pendant qu'on dort.
                 markTrainerDefeated(FUSION_TIER_MARKER.platine)
+                // ARTISANE (Sartay, 18/11/2026) : PRENDRE LE TRÔNE est la victoire finale de la Ligue de Fusion au palier platine →
+                //   elle RÉARME la forge (avant, plus aucune victoire ne la rallumait pour un champion OR).
+                rearmCraftForge()
                 // LE SACRE SE VOIT. Il ne s'affichait NULLE PART : `platineSacre` était écrit mais jamais lu,
                 //   et le joueur ne découvrait son titre qu'en allant au Palmarès. On le livre par le canal de
                 //   dialogue post-combat (rematchReward), qui est déjà monté et fiable — les lignes du sacre
@@ -1872,6 +1894,9 @@ function finishBattle(b: BattleState, newDexEntry: BattleStoreState["newDexEntry
             //   endroit qui pose ce marqueur — les champions OR d'avant sont rattrapés au chargement.
             if (sacredTier === "or") markTrainerDefeated(FUSION_PLATINE_OPEN_MARKER)
             snapshotFusionChampionRoster(sacredTier) // gèle le roster vainqueur → reflet du palier SUIVANT
+            // ARTISANE (Sartay, 18/11/2026) : tout sacre de Ligue de Fusion RÉARME la forge, même si le roster n'a pas pu être gelé
+            //   (avant, seul le gel réussi la réarmait).
+            rearmCraftForge()
             // BOUCLE ENDGAME (OR) : recréer son Daemon perso & rejouer le run 1. Jamais en bulle de rejeu.
             if (sacredTier === "or" && getActiveWorld() !== "replay") loopOffer = true
             // Fusio-Ball (1000 reps) offerte au sacre + marker `fusioball_owed` (re-proposée dès 1200 reps).
@@ -1899,6 +1924,7 @@ function finishBattle(b: BattleState, newDexEntry: BattleStoreState["newDexEntry
                         items: f.result.heldItems.length ? [...f.result.heldItems] : undefined, // objets HÉRITÉS (une baie consommée en route reste gravée)
                         shiny: f.instance.shiny === true,
                             aId: par?.[0], bId: par?.[1],
+                            ...freezePieces(f.instance), // ARTISANE (18/11/2026) : la salle OR rejouée porte ses pièces, stats toujours génétiques
                         }
                     }),
                 }
@@ -2333,6 +2359,26 @@ export function setPvpSendHandler(fn: ((seq: number, action: PlayerAction, check
     pvpSendHandler = fn
 }
 
+/** ARTISANE (Sartay, 18/11/2026) — borne les pièces d'un combattant PvP (pièce 1 et pièce 2 d'une fusion) : stat parmi les six
+ *  (sinon pièce retirée, drapeau éteint), pct 10–40, précision 20–100, PV à 100 %. Une pièce déjà valide n'est pas touchée (même
+ *  état qu'avant pour un combat sans pièce ou à pièces honnêtes) ; si la borne change le PV max, les PV courants y sont plafonnés. */
+function boundPvpPieces(m: BattleMon): void {
+    if (!m.signatureItem && !m.signatureItem2) return
+    const same = (a: BattleMon["signatureItem"], b: BattleMon["signatureItem"]) => !!a && !!b && a.stat === b.stat && a.pct === b.pct && a.precision === b.precision
+    let changed = false
+    if (m.signatureItem) {
+        const p = sanitizePiece(m.signatureItem)
+        if (!same(p, m.signatureItem)) { changed = true; m.signatureItem = p; if (!p) m.sigActive = undefined }
+    }
+    if (m.signatureItem2) {
+        const p = sanitizePiece(m.signatureItem2)
+        if (!same(p, m.signatureItem2)) { changed = true; m.signatureItem2 = p; if (!p) m.sigActive2 = undefined }
+    }
+    if (!changed) return
+    const sp = getSpecies(m.speciesId)
+    if (sp) m.currentHp = Math.min(m.currentHp, fullStats(m, sp).hp)
+}
+
 /** Démarre un combat PvP (les 2 clients construisent le MÊME état canonique). */
 export function startPvpBattle(battle: BattleState, ctx: Omit<PvpContext, "seq" | "myAction" | "oppAction" | "won" | "desync">) {
     clearBattleSnapshot() // #8 : le PvP n'est jamais persisté (réseau) → on purge tout reliquat solo
@@ -2342,6 +2388,9 @@ export function startPvpBattle(battle: BattleState, ctx: Omit<PvpContext, "seq" 
     // On retire donc heldItem des 2 équipes du COMBAT (copies BattleMon → l'équipe réelle n'est PAS touchée).
     for (const m of battle.player.team) { m.heldItem = undefined; m.heldItem2 = undefined }
     for (const m of battle.enemy.team) { m.heldItem = undefined; m.heldItem2 = undefined }
+    // ARTISANE (Sartay, 18/11/2026) : les PIÈCES, elles, JOUENT en PvP (tirage sur le RNG seedé, identique des deux côtés) —
+    //   mais BORNÉES pour les DEUX équipes, sur les deux clients (I4) : une équipe reçue du réseau n'est pas fiable.
+    for (const m of [...battle.player.team, ...battle.enemy.team]) boundPvpPieces(m)
     mpLog("battle", "start", { battleId: ctx.battleId, role: ctx.role, checksum: battleChecksum(battle) })
     setStore({
         battle, evolutions: [], trainer: null, whiteout: false, energySpent: 0,
@@ -2458,6 +2507,28 @@ function tryResolvePvp() {
     if (next.phase === "ended") finishPvpBattle(next)
 }
 
+/** PvP — OBJETS TENUS RENDUS (Sartay, 18/11/2026). Les copies de combat PvP n'ont plus d'objets tenus (retirés au départ pour le
+ *  déterminisme) : réécrire l'équipe depuis elles effaçait DÉFINITIVEMENT l'objet tenu de chaque Daemon engagé (ni sur le
+ *  Daemon, ni rendu au sac). Chaque Daemon reprend donc ceux de son original d'avant-combat (même uid), au moment du setTeam.
+ *  La pièce de l'Artisane, elle, est reposée depuis le sac par le store (I1).
+ *  (Sartay, 18/11/2026, relecture) Appariement par POSITION (l'équipe du combat est l'équipe réelle dans le même ordre), avec
+ *  contrôle d'uid ; à défaut, par uid seulement s'il est UNIQUE dans l'équipe réelle. Deux Daemons au même uid (uids d'avant le
+ *  28/10) ne se partagent donc jamais l'objet de l'un d'eux : avant, l'objet était DUPLIQUÉ sur les deux. */
+function withRealHeldItems(team: MonInstance[]): MonInstance[] {
+    const realTeam = getPlayer().team
+    const uidCount = new Map<string, number>()
+    for (const r of realTeam) uidCount.set(r.uid, (uidCount.get(r.uid) ?? 0) + 1)
+    return team.map((m, i) => {
+        const r = realTeam[i]?.uid === m.uid ? realTeam[i]
+            : uidCount.get(m.uid) === 1 ? realTeam.find((x) => x.uid === m.uid) : undefined
+        if (!r || (m.heldItem === r.heldItem && m.heldItem2 === r.heldItem2)) return m
+        const out: MonInstance = { ...m, heldItem: r.heldItem }
+        if (r.heldItem2) out.heldItem2 = r.heldItem2
+        else delete out.heldItem2
+        return out
+    })
+}
+
 /** Fin de combat PvP : CHAQUE client persiste SON propre camp (XP/KO réels). */
 function finishPvpBattle(b: BattleState) {
     const ctx = storeState.pvpCtx
@@ -2473,7 +2544,7 @@ function finishPvpBattle(b: BattleState) {
         // Réputation PvP : dégâts infligés par MES Daemons ce duel (top-5 « plus gros dégâts »). FUSION exclue
         //   (équipe éphémère → speciesId jetable) comme recordPvpUse. Non rétroactif (compte à partir de maintenant).
         if (b.dmgByAttacker?.[side]) recordPvpDamage(b.dmgByAttacker[side])
-        setTeam(b[side].team.map(toMonInstance))
+        setTeam(withRealHeldItems(b[side].team.map(toMonInstance))) // objets tenus rendus (retirés au départ, cf. startPvpBattle)
         const team = getPlayer().team
         evos = evolveTeam(team)
         if (evos.length > 0) {
@@ -2519,7 +2590,7 @@ export function pvpForfeit(byMe: boolean, deliberate = true) {
     const ended = applyForfeitWin(battle, side, { multiplier: 1, headline: `${ctx.oppNickname} a abandonné le combat !` })
     recordPvpResult("win") // réputation
     if (!ctx.ephemeralTeam && battle.dmgByAttacker?.[side]) recordPvpDamage(battle.dmgByAttacker[side]) // dégâts du duel joué (top-5)
-    if (!ctx.ephemeralTeam) setTeam(ended[side].team.map(toMonInstance)) // FUSION : équipe éphémère jamais persistée
+    if (!ctx.ephemeralTeam) setTeam(withRealHeldItems(ended[side].team.map(toMonInstance))) // FUSION : équipe éphémère jamais persistée ; objets tenus rendus
     if (!ctx.ephemeralTeam) healAllTeam() // combat amical terminé → équipe soignée (FUSION : rien à soigner, elle n'a pas combattu)
     setStore({ battle: ended, pvpCtx: { ...ctx, won: true } })
     persistYellowSave()

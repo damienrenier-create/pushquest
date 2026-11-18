@@ -91,26 +91,38 @@ describe("Artisane — 1 seul objet par Daemon (pièce vs objet tenu)", () => {
 
 // La pièce doit ÊTRE PRISE EN COMPTE par la fusion (Sartay 10/09) : avant, `fullStats` l'ignorait hors combat
 // (garde sigActive) et la fusion figeait ses stats → le bonus était purement perdu.
-describe("Artisane — la pièce compte dans la FUSION", () => {
+// ⚠️ MIS À JOUR le 18/11/2026 (décision Sartay D1 « fusion = comme sur le Daemon ») : ces tests figeaient l'ANCIENNE règle — la
+//   pièce fondue dans les stats du PARENT à sa valeur espérée (pct × précision). Elle diluait l'effet (+40 % → +15 à +27 % sur la
+//   fusion), pouvait changer le type ou les attaques, et perdait l'Esquive. Nouvelle règle : les stats du parent (génétique) sont
+//   calculées SANS AUCUNE pièce, PV compris ; la pièce voyage à part (`piece`) et la fusion la PORTE (buildFusion, tirée à chaque
+//   tour : cf. data/fusionPieces.test.ts). La pièce compte donc toujours dans la fusion, mais en entier, et hors génétique.
+describe("Artisane — la pièce compte dans la FUSION (portée par la chimère, hors génétique)", () => {
     const real = (uid: string, speciesId: string): MonInstance => ({ ...mkMon(uid), speciesId })
-    it("boost non-PV baké à la VALEUR ESPÉRÉE (pct × précision)", () => {
+    it("boost non-PV : stats génétiques INCHANGÉES, la pièce entière voyage à part (plus de valeur espérée)", () => {
         const inst = real("f1", "vipember")
-        const plain = fusionParentFromInstance(inst).stats.spc
-        const full = fusionParentFromInstance({ ...inst, signatureItem: { stat: "spc", pct: 30, precision: 100 } }).stats.spc
-        expect(full).toBe(Math.floor(plain * 1.3))                    // 100 % de précision → +30 % plein
-        const half = fusionParentFromInstance({ ...inst, signatureItem: { stat: "spc", pct: 40, precision: 50 } }).stats.spc
-        expect(half).toBe(Math.floor(plain * 1.2))                    // 40 % × 50 % → +20 % (anti-exploit)
+        const plain = fusionParentFromInstance(inst)
+        expect(plain.piece).toBeUndefined()
+        const full = fusionParentFromInstance({ ...inst, signatureItem: { stat: "spc", pct: 30, precision: 100 } })
+        expect(full.stats).toEqual(plain.stats)                                       // avant : Spécial ×1,3
+        expect(full.piece).toEqual({ stat: "spc", pct: 30, precision: 100 })
+        const half = fusionParentFromInstance({ ...inst, signatureItem: { stat: "spc", pct: 40, precision: 50 } })
+        expect(half.stats).toEqual(plain.stats)                                       // avant : Spécial ×1,2 (40 % × 50 %)
+        expect(half.piece).toEqual({ stat: "spc", pct: 40, precision: 50 })           // +40 % entier, précision rejouée à chaque tour
+        // …même si le parent arrive avec le drapeau du tirage allumé (copie de combat) : la génétique ne le lit jamais.
+        expect(fusionParentFromInstance({ ...inst, signatureItem: { stat: "spc", pct: 30, precision: 100 }, sigActive: true } as MonInstance).stats).toEqual(plain.stats)
     })
-    it("PV : déjà appliqué par fullStats → aucun double compte", () => {
+    it("PV : plus dans les stats du parent non plus (c'est la fusion qui porte la pièce PV, sur SES PV)", () => {
         const inst = real("f2", "vipember")
-        const plain = fusionParentFromInstance(inst).stats.hp
-        const withHp = fusionParentFromInstance({ ...inst, signatureItem: { stat: "hp", pct: 20, precision: 100 } }).stats.hp
-        expect(withHp).toBe(Math.floor(plain * 1.2))
+        const plain = fusionParentFromInstance(inst)
+        const withHp = fusionParentFromInstance({ ...inst, signatureItem: { stat: "hp", pct: 20, precision: 100 } })
+        expect(withHp.stats.hp).toBe(plain.stats.hp)                                  // avant : ⌊PV × 1,2⌋
+        expect(withHp.piece).toEqual({ stat: "hp", pct: 20, precision: 100 })
     })
-    it("Esquive : n'altère aucune base-stat", () => {
+    it("Esquive : n'altère aucune base-stat, et passe désormais à la fusion (avant : perdue)", () => {
         const inst = real("f3", "vipember")
         const plain = fusionParentFromInstance(inst).stats
-        const eva = fusionParentFromInstance({ ...inst, signatureItem: { stat: "eva", pct: 40, precision: 80 } }).stats
-        expect(eva).toEqual(plain)
+        const eva = fusionParentFromInstance({ ...inst, signatureItem: { stat: "eva", pct: 40, precision: 80 } })
+        expect(eva.stats).toEqual(plain)
+        expect(eva.piece).toEqual({ stat: "eva", pct: 40, precision: 80 })
     })
 })

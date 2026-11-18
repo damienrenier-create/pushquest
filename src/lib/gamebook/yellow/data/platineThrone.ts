@@ -14,6 +14,7 @@
 //    Le préfixe distinct garde les deux mondes étanches.
 
 import type { FusionChampionMon } from "../storage/save"
+import { sanitizePiece, type PieceData } from "./artisane"
 
 /** La valeur de `LeagueChampion.world` qui porte le trône. Volontairement SANS le préfixe "fusion:". */
 export const PLATINE_THRONE_WORLD = "platine"
@@ -148,6 +149,7 @@ export function throneTitle(r: RankedThrone): string {
  *  à 9999 rendrait le trône imprenable à vie, et c'est un abus qui touche les AUTRES joueurs. On borne donc à l'écriture.
  *  On GARDE désormais `moveTypes`, `items` et `shiny` : la route les jetait, et le tenant était rejoué les mains vides,
  *  sans chromatique et sans ses types transmutés — plus facile à détrôner que sa propre salle OR, qui conserve tout.
+ *  (Sartay, 18/11/2026) …et ses pièces de l'Artisane (`signatureItem`, `signatureItem2`), bornées.
  *  Renvoie [] si rien d'exploitable. (Plafonds larges : une fusion dorée platine tourne autour de 700-900 par stat.) */
 export function sanitizeThroneTeam(raw: unknown): FusionChampionMon[] {
     if (!Array.isArray(raw)) return []
@@ -178,6 +180,12 @@ export function sanitizeThroneTeam(raw: unknown): FusionChampionMon[] {
         if (Object.keys(moveTypes).length) mon.moveTypes = moveTypes
         if (items.length) mon.items = items
         if (o.shiny === true) mon.shiny = true
+        // PIÈCES DE L'ARTISANE (Sartay, 18/11/2026) : la chimère rejouée les PORTE, comme celle du sacre. BORNÉES ici (I4 : stat
+        //   connue, pct 10–40, précision 20–100) — une pièce gonflée rendrait la salle imprenable pour tout le groupe. Rangées
+        //   dans l'ordre (une 2e seule devient la 1re) ; une pièce illisible est simplement ignorée.
+        const pieces = [sanitizePiece(o.signatureItem), sanitizePiece(o.signatureItem2)].filter((p): p is PieceData => !!p)
+        if (pieces[0]) mon.signatureItem = pieces[0]
+        if (pieces[1]) mon.signatureItem2 = pieces[1]
         out.push(mon)
     }
     return out

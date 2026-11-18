@@ -365,6 +365,15 @@ export function resolveTurn(prev: BattleState, playerAction: PlayerAction): Batt
         return commit(state, events, rng, prev.turn)
     }
 
+    // ARTISANE — tirage des pièces du tour (Sartay, 18/11/2026) : UN SEUL appel, ici, avant TOUT vrai tour (fuite, Ball, objet,
+    //   anti-impasse, attaque, changement) et avant le choix de l'IA (qui lit donc le tirage du tour). Avant, les tours Objet /
+    //   Ball / fuite ratée ne tiraient rien (pièce éteinte ou figée sur le dernier tirage) et l'entrant d'un changement
+    //   encaissait sans sa pièce. Aucun tirage sans pièce → combats sans pièce strictement inchangés (cf. rollSignatures).
+    //   Les actions SANS EFFET (fuite ou Ball contre un Dresseur, « rester » hors fenêtre d'envoi : refusées plus bas, tour non
+    //   avancé) ne sont pas des tours → rien n'est tiré (sinon elles serviraient à relancer gratuitement le tirage).
+    const noTurn = playerAction.kind === "stay" || (!state.isWild && (playerAction.kind === "run" || playerAction.kind === "ball"))
+    if (!noTurn) rollSignatures(state, rng)
+
     // --- Fuite (combats sauvages) ---
     if (playerAction.kind === "run") {
         if (!state.isWild) {
@@ -456,8 +465,8 @@ export function resolveTurn(prev: BattleState, playerAction: PlayerAction): Batt
         actorUid: active(state.player).uid,
     }
 
-    // ARTISANE — activation par-tour des objets signature (avant l'ordre : la Vitesse boostée peut le changer).
-    rollSignatures(state, rng)
+    // (ARTISANE : les pièces de ce tour sont déjà tirées — plus haut, avant le choix de l'IA et l'ordre d'action, que la
+    //  Vitesse boostée peut changer.)
     // Les switchs passent AVANT les attaques.
     const order = orderActions(state, playerResolved, enemyAction, rng, events)
 
@@ -567,6 +576,8 @@ export function resolveTurnPvp(prev: BattleState, actionA: PlayerAction, actionB
         teamIndex: a.kind === "switch" ? a.teamIndex : undefined,
     })
     // ARTISANE — activation par-tour des objets signature (identique au solo, RNG seedé → checksum PvP préservé).
+    //   (Sartay, 18/11/2026) Même règle qu'en solo : tous les Daemons vivants des deux camps, banc compris, dans un ordre fixe
+    //   (player puis enemy) → les 2 clients tirent la même chose ; l'entrant d'un changement a déjà son tirage du tour.
     rollSignatures(state, rng)
     const order = orderActions(state, toResolved("player", actionA), toResolved("enemy", actionB), rng, events)
     for (const act of order) {
@@ -605,15 +616,30 @@ function effectiveSpeed(mon: BattleMon): number {
     return effectiveStat(raw, "spe", mon.stages.spe, mon.status)
 }
 
-/** ARTISANE — roule l'activation de l'objet signature (atk/def/spe/spc/eva) des 2 actifs POUR CE TOUR, sur le RNG
- *  SEEDÉ (déterministe → PvP-safe, même flux des 2 côtés). Les PV sont exclus (toujours actifs, gérés dans fullStats).
- *  Court-circuit : AUCUN tirage RNG si l'actif n'a pas de signature (stat ≠ hp) → les combats sans objet signature
- *  restent BYTE-IDENTIQUES à avant (flux RNG inchangé). Appelé une fois par tour AVANT l'ordre d'action (la Vitesse
- *  boostée peut changer l'ordre). */
+/** ARTISANE — stats dont la pièce se TIRE à chaque tour. Les PV n'en font pas partie (toujours actifs, lus dans fullStats) ;
+ *  une stat inconnue (donnée corrompue) ne tire rien. */
+const ROLLED_PIECE_STATS: ReadonlySet<string> = new Set(["atk", "def", "spe", "spc", "eva"])
+function rolledPiece(p: MonInstance["signatureItem"]): MonInstance["signatureItem"] {
+    return p && ROLLED_PIECE_STATS.has(p.stat) ? p : undefined
+}
+
+/** ARTISANE — roule l'activation des pièces POUR CE TOUR, sur le RNG SEEDÉ (déterministe → PvP-safe, même flux des 2 côtés).
+ *  (Sartay, 18/11/2026) Appelé UNE fois au début de CHAQUE vrai tour (attaque, changement, objet, Ball, fuite ratée ; PvP
+ *  compris), avant le choix de l'IA et l'ordre d'action (la Vitesse boostée peut le changer) ; jamais pendant un « non-tour »
+ *  (changement forcé après K.O., fenêtre d'envoi adverse). Tire pour CHAQUE Daemon des DEUX camps, BANC COMPRIS (celui qui
+ *  entre sur un changement a donc déjà son tirage), qui porte une pièce non-PV : pièce 1 (signatureItem → sigActive) puis
+ *  pièce 2 (signatureItem2 → sigActive2, fusions) ; camp player dans l'ordre de l'équipe, puis camp enemy.
+ *  Court-circuit : AUCUN tirage RNG (ni écriture) pour un Daemon sans pièce ou à pièce PV → les combats sans objet signature
+ *  restent BYTE-IDENTIQUES à avant (flux RNG inchangé). Un Daemon K.O. ne tire pas : sa pièce est éteinte (drapeau faux). */
 function rollSignatures(state: BattleState, rng: Rng) {
     for (const side of ["player", "enemy"] as const) {
-        const m = active(state[side])
-        m.sigActive = !!m.signatureItem && m.signatureItem.stat !== "hp" && rng.chance(m.signatureItem.precision)
+        for (const m of state[side].team) {
+            const p1 = rolledPiece(m.signatureItem), p2 = rolledPiece(m.signatureItem2)
+            if (!p1 && !p2) continue
+            const alive = m.currentHp > 0
+            if (p1) m.sigActive = alive && rng.chance(p1.precision)
+            if (p2) m.sigActive2 = alive && rng.chance(p2.precision)
+        }
     }
 }
 
@@ -1046,7 +1072,13 @@ function dealMoveDamage(state: BattleState, side: SideId, move: MoveData, rng: R
     const transmuted = attacker.moveTypeOverride?.[move.id]
     if (transmuted) effType = transmuted
     if (move.effect?.adaptiveStab) {
-        const adapted = resolveAdaptiveStab(atkSpecies.types, rawStats.atk, rawStats.spc)
+        // ARTISANE (Sartay, 18/11/2026) : la catégorie se décide sur les stats SANS l'effet des pièces de CE tour (copie aux
+        //   drapeaux éteints) — sinon un tirage d'Attaque ou de Spécial faisait basculer la frappe d'une défense adverse à
+        //   l'autre d'un tour à l'autre. La pièce active s'applique ensuite normalement à la stat retenue (rawStats).
+        const calm = attacker.sigActive || attacker.sigActive2
+            ? fullStats({ ...attacker, sigActive: false, sigActive2: false }, atkSpecies)
+            : rawStats
+        const adapted = resolveAdaptiveStab(atkSpecies.types, calm.atk, calm.spc)
         effType = adapted.type
         isPhysical = adapted.isPhysical
     }
@@ -1460,7 +1492,9 @@ function applyHeal(state: BattleState, side: SideId, amount: number, events: Bat
     // Un Daemon K.O. ne peut JAMAIS être soigné/ressuscité (drain Vampigraine, etc.).
     if (mon.currentHp <= 0) return
     const max = maxHpOf(mon)
-    mon.currentHp = Math.min(max, mon.currentHp + amount)
+    // Un soin ne fait JAMAIS BAISSER les PV (Sartay, 18/11/2026) : des PV au-dessus du maximum (pièce PV retirée, maximum
+    //   qui baisse…) restent tels quels au lieu d'être ramenés au plafond par une Potion, un drain ou les Restes.
+    mon.currentHp = Math.max(mon.currentHp, Math.min(max, mon.currentHp + amount))
     events.push({ kind: "hp", side, hp: mon.currentHp, max })
 }
 
@@ -2010,7 +2044,7 @@ function applyItem(state: BattleState, itemId: string, events: BattleEvent[], ta
         if (!tgt || tgt.currentHp <= 0) { events.push({ kind: "message", text: "Mais ça n'a aucun effet…" }); return }
         const amount = it.healHp && it.healHp > 0 ? it.healHp : maxHpOf(tgt)
         if (tgt === mon) applyHeal(state, "player", amount, events) // actif → via le moteur (garde les effets/anim de barre)
-        else tgt.currentHp = Math.min(maxHpOf(tgt), tgt.currentHp + amount) // banc → soin direct (comme le Rappel)
+        else tgt.currentHp = Math.max(tgt.currentHp, Math.min(maxHpOf(tgt), tgt.currentHp + amount)) // banc → soin direct (comme le Rappel) ; jamais à la baisse (18/11/2026)
         events.push({ kind: "message", text: `${displayName(tgt)} récupère des PV !` })
         return
     }

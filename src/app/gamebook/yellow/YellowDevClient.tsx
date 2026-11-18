@@ -27,7 +27,7 @@ import { FusionPreviewCard } from "./FusionPreviewCard"
 import { FusionDetailView } from "./FusionDetailView"
 import ClanRosterPanel from "./ClanRosterPanel"
 import { FusionPickerView } from "./FusionPickerView"
-import { FusionCompareView } from "./FusionCompareView"
+import { FusionCompareView, fusionPieceLinesFor } from "./FusionCompareView"
 import { usePvpCtx, pvpForfeit, championToInstance } from "@/lib/gamebook/yellow/store/battleStore"
 import EvolutionScreen from "./battle/EvolutionScreen"
 import ShinyTransform from "./battle/ShinyTransform"
@@ -95,10 +95,10 @@ import { FRONTIER_LS_KEY, RUN2_SCORES_LS_KEY } from "@/lib/gamebook/yellow/stora
 import { customStarterSpeciesId, type StoredCustomDaemon, type CustomSpec } from "@/lib/gamebook/yellow/create/customSpecies"
 import { getPlayer, setTeam, usePlayer, useActiveWorld, getActiveWorld, recordFrontierResult, surtaxShopPrice, shopSurtaxFactor, effectiveRunWorld, addItem, spendReps, grantReps, logEnergyIncome, grantBonusEnergyUncapped, grantRepsSoftCap, consumeItem, setCurrentPlayerId, setCurrentMapId, executeTrade, tradeCt, applyTradeEvolution, markIntroSeen, superPastaPrice, buySuperPasta, depositToPc, withdrawFromPc, swapTeamPc, releaseFromPc, renameDaemon, healTeamMember, reviveTeamMember, addCaught, markCaughtThisRun, healAllTeam, allocateStatPoint, teachCt, swapTeam, favoriteDaemon, favoriteMove, resolveLearn, consumeGiftMessage, reorderMove, evolvePantheonWithStone, resetLigueProgress, duelWonToday, recordDuelWin, duelPlayedToday, recordDuelMatch, recordMirrorWinHigherLevel, recordTeamCompoAchievements, grantCt, ctAlreadyReceived, markSpagRouletteSeen, markGeneIntroSeen, ticketCount, ensureDailyChips, searchChipTile, claimSpagWelcomeTickets, claimSpagStepGift, spagStepGiftDone, bumpPlaytime, grantRouletteTicket, recordDomeChampionship, recordDomeResult, recordStatMax, setGameMode, getGameMode, ensureModeStartGrant, consumeModeRechargeEvent, getReplayRun, getReplayReturn, getPcBoxes, pcBoxCreate, pcBoxRename, pcBoxDelete, pcBoxAssign, setFusionRoster, recordFusionCreated, markTrainerDefeated, clearTrainerMarker, recordPlayerTrade, getPotionBuysToday, recordPotionBuy, getJcEnergyBuysToday, getClan, useSuperPastaItem, useLuxePasta, useTiramisu, useBertieCrochue, getFusionName, setFusionName, getFusionMoves, setFusionMoves, getFusionTypeChoice, setFusionTypeChoice, setFusionNaturalTypes, getCurrentMapId, logDialogueMessage } from "@/lib/gamebook/yellow/store/playerStore"
 import { freezeChampionTeam } from "@/lib/gamebook/yellow/admin/progressionRecipe"
-import { equippedCraftedItem } from "@/lib/gamebook/yellow/store/playerStore"
+import { equippedCraftedItem, carriedPiece } from "@/lib/gamebook/yellow/store/playerStore"
 import { getThiefLoot } from "@/lib/gamebook/yellow/store/playerStore"
 import { thiefLootRows, thiefLootAsleepNote } from "@/lib/gamebook/yellow/data/thief"
-import { CRAFT_STAT_LABEL } from "@/lib/gamebook/yellow/data/artisane"
+import { CRAFT_STAT_LABEL, type TradePiece, sanitizePiece, fusionPieceLine, carriedPieceLine, pieceSheetLine, PIECE_HP_SHEET_NOTE, pieceDestroyedLine, pieceLeavesLine, pieceLostLine, pieceArrivesLine } from "@/lib/gamebook/yellow/data/artisane"
 import { isDomeChampion, isMasterCtClaimed, setMegaInLigue, reregisterCustomDaemons, setCollectionneurDexGiven, archivisteMatchesToday, archivisteWinsToday, recordArchivisteMatch, dripBadgeReps, joinClan, releaseAnyMon, getClansEverJoined, isRunFusion, getDomeTierRecord, recordDomeTierResult, markSynergyDiscovered } from "@/lib/gamebook/yellow/store/playerStore"
 import { earnedRepsBadgeIds, badgeInputFromSave, rewardLabel, evaluateBadges, BADGE_LABELS, MEDAL_EMOJI } from "@/lib/gamebook/yellow/data/run1Badges"
 import { run2EarnedBadgeIds, RUN2_BADGE_REPS, RUN2_BADGE_LABELS, RUN2_BADGE_LABELS_FUN } from "@/lib/gamebook/yellow/data/run2Badges"
@@ -930,14 +930,15 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
     // d'ouverture ; le backdrop ignore toute fermeture dans les 350 ms qui suivent.
     const menuTapGuard = useRef(0)
     const [tradePickFor, setTradePickFor] = useState<{ userId: string; nickname: string } | null>(null)
-    const [tradeAnim, setTradeAnim] = useState<{ give: MonInstance; receive: MonInstance } | null>(null)
+    // receivePiece : la pièce de l'Artisane qui accompagne le Daemon reçu (Sartay, 18/11/2026, D3) → executeTrade la range au sac.
+    const [tradeAnim, setTradeAnim] = useState<{ give: MonInstance; receive: MonInstance; receivePiece?: TradePiece } | null>(null)
     const trade = useCasinoTrade({
         active: inCasino && !battle && !showIntro && !!userId,
         myUserId: userId,
         busy: !!battle || !!pvpSession || challengeBusyRef.current || ctTradeBusyRef.current,
         // Échange validé des 2 côtés → on lance la CINÉMATIQUE ; le swap réel est appliqué
         // à la FIN de l'animation (onDone du composant TradeAnimation, plus bas).
-        onComplete: (give, receive) => { setTradePickFor(null); setTradeAnim({ give, receive }) },
+        onComplete: (give, receive, receivePiece) => { setTradePickFor(null); setTradeAnim({ give, receive, receivePiece }) },
         // #13 — feedback explicite quand l'échange se ferme sans aboutir.
         onClosed: (reason) => { setToast(reason); setTradePickFor(null) },
     })
@@ -2775,7 +2776,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                     give={tradeAnim.give}
                     receive={tradeAnim.receive}
                     onDone={() => {
-                        executeTrade(tradeAnim.give.uid, tradeAnim.receive)
+                        executeTrade(tradeAnim.give.uid, tradeAnim.receive, tradeAnim.receivePiece) // la pièce part avec son Daemon (D3)
                         recordPlayerTrade() // haut-fait trade_player : ÉCHANGE Casino joueur↔joueur (forward-only)
                         const evo = applyTradeEvolution(tradeAnim.receive.uid) // évolution par échange (ex. Roctaur → Rochison)
                         persistYellowSave()
@@ -3034,7 +3035,8 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                         <div style={menuTitleStyle}>🧬 ÉQUIPE DE FUSION</div>
                         {(fusionGauntletTeam ?? []).map((f) => {
                             const sp = getSpecies(f.instance.speciesId)
-                            const maxHp = f.instance.frozenStats?.hp ?? f.instance.currentHp
+                            // PV max RÉEL (pièce PV portée comprise, Sartay 18/11/2026) — pas les PV figés, sinon « 309/221 ».
+                            const maxHp = sp ? fullStats(f.instance, sp).hp : (f.instance.frozenStats?.hp ?? f.instance.currentHp)
                             const pct = Math.max(0, Math.min(100, (f.instance.currentHp / Math.max(1, maxHp)) * 100))
                             const picked = swapPick === f.instance.uid
                             return (
@@ -4041,9 +4043,11 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                 const ready = picks.length === 2
                 const preview = ready ? computeFusion(fusionParentFromInstance(picks[0]), fusionParentFromInstance(picks[1])) : null
                 // Stats des 2 parents (pour mesurer l'amélioration) + BST de la fusion (pour juger sa force).
+                // (Sartay, 18/11/2026) Stats GÉNÉTIQUES, EXACTEMENT celles du calcul (fusionParentFromInstance : sans pièce de
+                //   l'Artisane — la fusion la PORTE à part, cf. la ligne ⚒️ de l'aperçu).
                 const parentStats = picks.map((m) => {
                     const sp = getSpecies(m.speciesId)
-                    const st = sp ? fullStats(m, sp) : null
+                    const st = sp ? fusionParentFromInstance(m).stats : null
                     return { m, st, sum: st ? st.hp + st.atk + st.def + st.spc + st.spe : 0 }
                 })
                 const closeIt = () => { setFusionPick([]); closeFusionMenu() }
@@ -4085,7 +4089,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                     </button>
                                 )
                             })}
-                            {/* PARENTS : leurs stats actuelles + total, pour comparer à la fusion ci-dessous. */}
+                            {/* PARENTS : leurs stats actuelles + total, pour comparer à la fusion ci-dessous (stats génétiques, sans pièce : 18/11/2026). */}
                             {ready && parentStats.every((p) => p.st) && (
                                 <div style={{ fontSize: 10, opacity: 0.85, margin: "6px 0 2px", display: "flex", flexDirection: "column", gap: 2 }}>
                                     {parentStats.map((p, i) => (
@@ -4098,7 +4102,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                             )}
                             {preview && (
                                 <>
-                                    <FusionPreviewCard name={preview.name} types={preview.types} stats={preview.stats} moves={preview.moves} level={preview.level} spriteSrc={officialFusionForParents(picks[0].speciesId, picks[1].speciesId)?.sprite} aSprite={getSpecies(picks[0].speciesId)?.sprite} bSprite={getSpecies(picks[1].speciesId)?.sprite} aId={picks[0].speciesId} bId={picks[1].speciesId} parents={getSpecies(picks[0].speciesId) && getSpecies(picks[1].speciesId) ? [{ name: displayName(picks[0]), stats: fullStats(picks[0], getSpecies(picks[0].speciesId)!) }, { name: displayName(picks[1]), stats: fullStats(picks[1], getSpecies(picks[1].speciesId)!) }] : undefined} />
+                                    <FusionPreviewCard name={preview.name} types={preview.types} stats={preview.stats} moves={preview.moves} level={preview.level} spriteSrc={officialFusionForParents(picks[0].speciesId, picks[1].speciesId)?.sprite} aSprite={getSpecies(picks[0].speciesId)?.sprite} bSprite={getSpecies(picks[1].speciesId)?.sprite} aId={picks[0].speciesId} bId={picks[1].speciesId} parents={getSpecies(picks[0].speciesId) && getSpecies(picks[1].speciesId) ? [{ name: displayName(picks[0]), stats: fusionParentFromInstance(picks[0]).stats }, { name: displayName(picks[1]), stats: fusionParentFromInstance(picks[1]).stats }] : undefined} pieces={fusionPieceLinesFor(picks[0], picks[1])} />
                                     {preview.heldItems.length > 0 && <div style={{ fontSize: 10, opacity: 0.7, marginTop: -3, marginBottom: 4 }}>🎒 {preview.heldItems.length} objet(s) hérité(s){preview.heldItems.length > 1 ? " (les 2 actifs en combat)" : ""}</div>}
                                 </>
                             )}
@@ -4217,15 +4221,15 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                                 )}
                                                 {prev && <div style={{ fontSize: 10, opacity: 0.8, marginTop: 3, fontVariantNumeric: "tabular-nums" }}>PV{prev.stats.hp} · At{prev.stats.atk} · Df{prev.stats.def} · Sp{prev.stats.spc} · Vi{prev.stats.spe}</div>}
                                                 {/* 🎒 OBJETS HÉRITÉS (Sartay, 17/11/2026) : la fusion porte l'objet tenu de CHACUN de ses deux parents, baies
-                                                    comprises (fusionParentFromInstance → heldItem + heldItem2). Une pièce de l'Artisane est déjà fondue dans
-                                                    ses stats (parentStatsWithSignature), SAUF l'Esquive qui ne passe pas. Zyran croyait que seuls les Maîtres
-                                                    de la Ligue pouvaient donner des baies : on le montre ici, avec le mode d'emploi. */}
+                                                    comprises (fusionParentFromInstance → heldItem + heldItem2). Zyran croyait que seuls les Maîtres
+                                                    de la Ligue pouvaient donner des baies : on le montre ici, avec le mode d'emploi.
+                                                    (Sartay, 18/11/2026) Une pièce de l'Artisane n'est PLUS fondue dans les stats : la fusion la PORTE, comme
+                                                    le Daemon (même %, même précision, tirée à chaque tour, Esquive comprise). Lue sur l'instance parent
+                                                    (fusionParentFromInstance → piece), la même source que le calcul et que buildFusion. */}
                                                 {a && b && (() => {
                                                     const held = [a, b].map((m) => {
-                                                        const forged = equippedCraftedItem(m.uid)
-                                                        if (forged) return forged.stat === "eva"
-                                                            ? `⚒️ ${forged.name} (${displayName(m)} · l'Esquive ne passe pas)`
-                                                            : `⚒️ ${forged.name} (${displayName(m)} · déjà dans les stats)`
+                                                        const piece = fusionParentFromInstance(m).piece
+                                                        if (piece) return fusionPieceLine(piece, carriedPiece(m.uid)?.name, displayName(m))
                                                         if (!m.heldItem) return null
                                                         const it = getHeldItem(m.heldItem)
                                                         return `${it?.emoji ?? "🎒"} ${it?.name ?? m.heldItem} (${displayName(m)})`
@@ -4388,7 +4392,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                         />
                                     )}
                                     {draftPreview && (
-                                        <FusionPreviewCard name={draftName} types={draftPreview.types} stats={draftPreview.stats} moves={draftPreview.moves} level={draftPreview.level} spriteSrc={draftA && draftB ? officialFusionForParents(draftA.speciesId, draftB.speciesId)?.sprite : undefined} aSprite={draftA ? getSpecies(draftA.speciesId)?.sprite : undefined} bSprite={draftB ? getSpecies(draftB.speciesId)?.sprite : undefined} aId={draftA?.speciesId} bId={draftB?.speciesId} parents={draftA && draftB && getSpecies(draftA.speciesId) && getSpecies(draftB.speciesId) ? [{ name: displayName(draftA), stats: fullStats(draftA, getSpecies(draftA.speciesId)!) }, { name: displayName(draftB), stats: fullStats(draftB, getSpecies(draftB.speciesId)!) }] : undefined} />
+                                        <FusionPreviewCard name={draftName} types={draftPreview.types} stats={draftPreview.stats} moves={draftPreview.moves} level={draftPreview.level} spriteSrc={draftA && draftB ? officialFusionForParents(draftA.speciesId, draftB.speciesId)?.sprite : undefined} aSprite={draftA ? getSpecies(draftA.speciesId)?.sprite : undefined} bSprite={draftB ? getSpecies(draftB.speciesId)?.sprite : undefined} aId={draftA?.speciesId} bId={draftB?.speciesId} parents={draftA && draftB && getSpecies(draftA.speciesId) && getSpecies(draftB.speciesId) ? [{ name: displayName(draftA), stats: fusionParentFromInstance(draftA).stats }, { name: displayName(draftB), stats: fusionParentFromInstance(draftB).stats }] : undefined} pieces={draftA && draftB ? fusionPieceLinesFor(draftA, draftB) : undefined} />
                                     )}
                                     <button style={draftPreview ? menuBtnStyle : menuBtnDimStyle} disabled={!draftPreview} onClick={() => draftA && draftB && setFusionCompare({ a: draftA, b: draftB })}>🔬 Comparer plein écran (fiches des parents)</button>
                                     <button style={draftPreview ? { ...menuBtnStyle, borderColor: "#7c4fc0", color: "#7c4fc0" } : menuBtnDimStyle} disabled={!draftPreview} onClick={confirmAdd}>✓ AJOUTER CETTE FUSION</button>
@@ -4851,7 +4855,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                     else trade.acceptWith(m)
                                 }}>
                                     <span style={{ display: "flex", justifyContent: "space-between" }}>
-                                        <span>{m.nickname || getSpecies(m.speciesId)?.name}</span><span>N.{m.level}</span>
+                                        <span>{m.nickname || getSpecies(m.speciesId)?.name}{m.signatureItem && <span title="Porte une pièce de l'Artisane (elle partira avec lui)"> ⚒️</span>}</span><span>N.{m.level}</span>
                                     </span>
                                 </button>
                             ))}
@@ -4880,11 +4884,14 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                     <>
                                         <div><b>{getSpecies(trade.session.theirMon.speciesId)?.name}</b></div>
                                         <div>N.{trade.session.theirMon.level}</div>
+                                        {trade.session.theirPiece && <div style={{ fontSize: 10, opacity: 0.85 }}>{pieceArrivesLine(trade.session.theirPiece.name)}</div>}
                                         <div style={{ fontSize: 16 }}>{trade.session.theirConfirmed ? "✅" : "⏳"}</div>
                                     </>
                                 ) : <div style={{ opacity: 0.5, marginTop: 8 }}>en attente…</div>}
                             </div>
                         </div>
+                        {/* (Sartay, 18/11/2026, D3) le Daemon donné part AVEC sa pièce de l'Artisane : on le dit avant de confirmer. */}
+                        {((mine: MonInstance) => { const p = carriedPiece(mine.uid); return p ? <div style={{ textAlign: "center", fontSize: 11, color: "#e0a458", marginBottom: 6 }}>⚒️ {pieceLeavesLine(p.name)}</div> : null })(trade.session.myMon)}
                         {trade.session.theirMon ? (
                             <button style={trade.session.myConfirmed ? menuBtnDimStyle : menuBtnStyle} disabled={trade.session.myConfirmed} onClick={() => trade.confirm()}>
                                 {trade.session.myConfirmed ? "En attente de l'autre dresseur…" : "✅ Confirmer l'échange"}
@@ -5180,6 +5187,8 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                 Es-tu <b>SÛR</b> de vouloir échanger ton <b>{displayName(lead)}</b> contre un <b>CROCAVERN</b> ?
                             </div>
                             <div style={{ textAlign: "center", marginBottom: 10, fontSize: 11, color: "#ff8c60", fontWeight: 700 }}>⚠️ DÉFINITIF — {displayName(lead)} partira pour toujours avec l&apos;Échangeur.</div>
+                            {/* (Sartay, 18/11/2026, D3) troc de PNJ : la pièce de l'Artisane du Daemon cédé est perdue — on le dit. */}
+                            {(() => { const p = carriedPiece(lead.uid); return p ? <div style={{ textAlign: "center", marginTop: -6, marginBottom: 10, fontSize: 11, color: "#ff8c60", fontWeight: 700 }}>⚒️ {pieceLostLine(p.name)}</div> : null })()}
                             {/* Bouton SÛR en premier (le tap réflexe = garder son Daemon). */}
                             <button style={menuBtnStyle} onClick={() => setPnj6Modal(false)}>❌ Non, garder {displayName(lead)}</button>
                             <button
@@ -5655,7 +5664,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                             <div style={{ fontSize: 11, opacity: 0.7, textAlign: "center" }}>🧬 Fusion · {sp?.types.join(" / ")}</div>
                             {fs && (
                                 <div style={{ fontSize: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: "3px 12px", margin: "8px 0" }}>
-                                    <span>PV : {inst.currentHp}/{fs.hp}</span>
+                                    <span>PV : {inst.currentHp}/{sp ? fullStats(inst, sp).hp : fs.hp}</span>{/* PV max réel, pièce PV comprise (18/11/2026) */}
                                     <span>Vitesse : {fs.spe}</span>
                                     <span>Attaque : {fs.atk}</span>
                                     <span>Défense : {fs.def}</span>
@@ -5668,6 +5677,10 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                     🎒 {f.result.heldItems.map((id) => getItem(id)?.name ?? id).join(" · ")}{f.result.heldItems.length > 1 ? " (les 2 actifs)" : ""}
                                 </div>
                             )}
+                            {/* ⚒️ Pièces de l'Artisane PORTÉES par la fusion (Sartay, 18/11/2026) : celles de ses parents, sur l'instance. */}
+                            {[inst.signatureItem, inst.signatureItem2].map((raw) => sanitizePiece(raw)).filter((p) => !!p).map((p, i) => (
+                                <div key={i} style={{ fontSize: 11, marginBottom: 4 }}>{carriedPieceLine(p!)}</div>
+                            ))}
                             <div style={{ fontSize: 9.5, opacity: 0.6, marginBottom: 6 }}>Stats calculées depuis tes 2 parents — EV &amp; points Saiyan DÉJÀ inclus (via leurs stats réelles).</div>
                             <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 2 }}>ATTAQUES (▲▼ = ordre en combat)</div>
                             {inst.moves.map((mv, i) => {
@@ -5699,6 +5712,12 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                 const inTeam = player.team.some((m) => m.uid === live.uid)
                 const sp = getSpecies(live.speciesId)
                 const stats = sp ? fullStats(live, sp) : null
+                // ⚒️ PIÈCE DE L'ARTISANE (Sartay, 18/11/2026) : lue sur l'INSTANCE (live.signatureItem, posée par le sac), la même
+                //   source que le combat. Les stats ci-dessus = pièce éteinte (PV : toujours comprise) ; `livePieceOn` = la stat quand
+                //   la pièce s'active (même fullStats, drapeau du tirage allumé).
+                const livePiece = sanitizePiece(live.signatureItem)
+                const livePieceOn = sp && livePiece && livePiece.stat !== "hp" && livePiece.stat !== "eva"
+                    ? fullStats({ ...live, sigActive: true }, sp)[livePiece.stat] : null
                 const toNext = expForLevel(live.level + 1, live.speciesId) - Math.max(live.exp, expForLevel(live.level, live.speciesId))
                 const closeFiche = () => { setSelected(null); setRenaming(false); setPcSwapMon(null); setFicheViewUids(null) }
                 // Slide ◀ ▶ / swipe entre les Daemons de la MÊME liste : l'équipe ; sinon la VUE du PC figée à l'ouverture de la fiche
@@ -5743,12 +5762,19 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                             </div>
                             {stats && (
                                 <div style={{ fontSize: 12, display: "grid", gridTemplateColumns: "1fr 1fr", gap: "3px 12px", margin: "8px 0" }}>
-                                    <span>PV : {live.currentHp}/{stats.hp}</span>
-                                    <span>Vitesse : {stats.spe}</span>
-                                    <span>Attaque : {stats.atk}</span>
-                                    <span>Défense : {stats.def}</span>
-                                    <span>Spécial : {stats.spc}</span>
+                                    <span title={livePiece?.stat === "hp" ? PIECE_HP_SHEET_NOTE : undefined}>PV : {live.currentHp}/{stats.hp}{livePiece?.stat === "hp" ? " ⚒️" : ""}</span>
+                                    <span>Vitesse : {stats.spe}{livePiece?.stat === "spe" ? " ⚒️" : ""}</span>
+                                    <span>Attaque : {stats.atk}{livePiece?.stat === "atk" ? " ⚒️" : ""}</span>
+                                    <span>Défense : {stats.def}{livePiece?.stat === "def" ? " ⚒️" : ""}</span>
+                                    <span>Spécial : {stats.spc}{livePiece?.stat === "spc" ? " ⚒️" : ""}</span>
                                     <span>Statut : {live.status === "NONE" ? "—" : live.status}</span>
+                                    {/* ⚒️ ce que fait la pièce sur SA stat : « Attaque 48 → 67 quand la pièce s'active (précision 60 %) » ;
+                                        pièce PV : « PV max, pièce comprise » ; Esquive : précision adverse réduite (D4 rappelée). */}
+                                    {livePiece && (
+                                        <span style={{ gridColumn: "1 / -1", fontSize: 10.5, opacity: 0.8, lineHeight: 1.35 }}>
+                                            {pieceSheetLine(livePiece, livePiece.stat === "hp" || livePiece.stat === "eva" ? 0 : stats[livePiece.stat], livePieceOn ?? 0)}
+                                        </span>
+                                    )}
                                 </div>
                             )}
                             <div style={{ fontSize: 10, opacity: 0.6, marginBottom: 6 }}>
@@ -5942,7 +5968,8 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                             }}>➡️ Équipe</button>
                                             {/* RELÂCHER : définitif (irréversible) → confirmation. Seulement depuis le PC (jamais l'équipe). */}
                                             <button style={{ ...menuBtnStyle, flex: 1, borderColor: "#c05050", color: "#e08888" }} onClick={() => {
-                                                if (!window.confirm(`Relâcher ${displayName(live)} (N.${live.level}) ? Il quittera DÉFINITIVEMENT le jeu — c'est IRRÉVERSIBLE.`)) return
+                                                const relPiece = carriedPiece(live.uid) // (Sartay, 18/11/2026, D3) relâcher DÉTRUIT sa pièce : on le dit
+                                                if (!window.confirm(`Relâcher ${displayName(live)} (N.${live.level}) ? Il quittera DÉFINITIVEMENT le jeu — c'est IRRÉVERSIBLE.${relPiece ? ` ${pieceDestroyedLine(relPiece.name)}` : ""}`)) return
                                                 const r = releaseFromPc(live.uid)
                                                 if (r.ok) { setToast(`${displayName(live)} a été relâché. Adieu ! 🕊️`); persistYellowSave(); closeFiche() }
                                                 else if (r.reason === "listed") setToast("Ce Daemon est sur l'étal du Marchand.")
@@ -5983,9 +6010,11 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                                 (nom, stat, %, précision) et le sélecteur d'objet tenu disparaît. 1 seul objet par Daemon. */}
                             {(() => {
                                 const forged = equippedCraftedItem(live.uid)
-                                if (forged) return (
+                                // (Sartay, 18/11/2026) Valeurs EFFECTIVES lues sur l'instance (précision qui suit le Daemon), le nom dans le sac.
+                                const shown = livePiece ?? forged
+                                if (forged && shown) return (
                                     <div style={{ ...menuBtnDimStyle, marginTop: 8, width: "100%", cursor: "default", textAlign: "left", lineHeight: 1.35 }}>
-                                        ⚒️ <b>{forged.name}</b> — {CRAFT_STAT_LABEL[forged.stat]} +{forged.pct} % <span style={{ opacity: 0.7 }}>(précision {forged.precision} %)</span>
+                                        ⚒️ <b>{carriedPiece(live.uid)?.name ?? forged.name}</b> — {CRAFT_STAT_LABEL[shown.stat]} +{shown.pct} % <span style={{ opacity: 0.7 }}>(précision {shown.precision} %)</span>
                                         <div style={{ fontSize: 10, opacity: 0.65, marginTop: 2 }}>Pièce de l'Artisane : ce Daemon ne peut porter aucun autre objet. Va la retirer chez l'Artisane pour en changer.</div>
                                     </div>
                                 )
@@ -6146,6 +6175,8 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
                             <div style={{ fontSize: 12, opacity: 0.85, textAlign: "center", marginBottom: 10, lineHeight: 1.45 }}>
                                 <b>{illegalMeme.name}</b> appartient au <b>{clanName}</b>, mais tu n&apos;en fais pas partie.{" "}
                                 {canJoin ? "Rejoins ce clan (il en devient ton Daemon-clan), ou relâche-le." : "Tu es déjà dans un autre clan → tu dois le relâcher."}
+                                {/* (Sartay, 18/11/2026, D3) relâcher détruit sa pièce de l'Artisane : on le dit avant le bouton. */}
+                                {(() => { const p = carriedPiece(illegalMeme.uid); return p ? <span style={{ display: "block", marginTop: 4, color: "#ff8a6a" }}>⚒️ {pieceDestroyedLine(p.name)}</span> : null })()}
                             </div>
                             {canJoin && <button style={{ ...menuBtnStyle, borderColor: "#c9a227", color: "#ffd76a" }} onClick={() => { joinClan(illegalMeme.clan, illegalMeme.uid); persistYellowSave(); setMemeCheck((c) => c + 1) }}>🤝 Rejoindre le {clanName}</button>}
                             <button style={{ ...menuBtnStyle, marginTop: 6, borderColor: "#c83030", color: "#ff8a6a" }} onClick={() => { releaseAnyMon(illegalMeme.uid); persistYellowSave(); setMemeCheck((c) => c + 1) }}>🕊️ Relâcher {illegalMeme.name}</button>

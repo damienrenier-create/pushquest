@@ -7,13 +7,27 @@
 import { useState } from "react"
 import type { MonInstance, StatKey } from "@/lib/gamebook/yellow/battle/types"
 import { getSpecies } from "@/lib/gamebook/yellow/data/species"
-import { fullStats } from "@/lib/gamebook/yellow/battle/stats"
 import { getMove } from "@/lib/gamebook/yellow/data/moves"
 import { computeFusion } from "@/lib/gamebook/yellow/data/fusionSpecies"
 import { fusionParentFromInstance } from "@/lib/gamebook/yellow/data/fusionMon"
 import { officialFusionForParents } from "@/lib/gamebook/yellow/data/officialFusions"
+import { fusionPieceLine } from "@/lib/gamebook/yellow/data/artisane"
+import { carriedPiece } from "@/lib/gamebook/yellow/store/playerStore"
+import { displayName } from "@/lib/gamebook/yellow/battle/engine"
 import { ChimeraPlaceholder } from "./ChimeraPlaceholder"
 import { useFusionSprite } from "./useFusionSprite"
+
+/** (Sartay, 18/11/2026) Les pièces de l'Artisane que PORTERA la fusion de a et b (pièce de A puis de B), une ligne chacune.
+ *  La pièce est lue sur l'instance parent (fusionParentFromInstance → piece : même source que le calcul et que buildFusion),
+ *  son nom dans le sac. Partagé par cette vue, l'Autel et l'Atelier de fusion (YellowDevClient). */
+export function fusionPieceLinesFor(a: MonInstance, b: MonInstance): string[] {
+    const out: string[] = []
+    for (const m of [a, b]) {
+        const piece = fusionParentFromInstance(m).piece
+        if (piece) out.push(fusionPieceLine(piece, carriedPiece(m.uid)?.name, displayName(m)))
+    }
+    return out
+}
 
 const TYPE_COLOR: Record<string, string> = {
     NORMAL: "#9aa2ac", FEU: "#ff6b3d", EAU: "#4d90d5", PLANTE: "#5cbd57", ELEC: "#f2c633", GLACE: "#74cec0",
@@ -44,8 +58,12 @@ function TypeChips({ types, small }: { types: string[]; small?: boolean }) {
 export function FusionCompareView({ a, b, onClose }: { a: MonInstance; b: MonInstance; onClose: () => void }) {
     const spA = getSpecies(a.speciesId), spB = getSpecies(b.speciesId)
     if (!spA || !spB) return null
-    const statsA = fullStats(a, spA), statsB = fullStats(b, spB)
-    const result = computeFusion(fusionParentFromInstance(a), fusionParentFromInstance(b))
+    // (Sartay, 18/11/2026) Parents = leurs stats GÉNÉTIQUES, EXACTEMENT celles du calcul (sans pièce de l'Artisane : la fusion
+    //   PORTE la pièce à part, cf. la ligne ⚒️ plus bas). Avant : fullStats, pièce PV comprise → comparaisons et ★ faussées.
+    const pa = fusionParentFromInstance(a), pb = fusionParentFromInstance(b)
+    const statsA = pa.stats, statsB = pb.stats
+    const result = computeFusion(pa, pb)
+    const pieceLines = fusionPieceLinesFor(a, b)
     const officialSprite = officialFusionForParents(a.speciesId, b.speciesId)?.sprite
     // Sprite généré (cache serveur) — LECTURE SEULE : affiché s'il existe déjà, aucune génération à la comparaison
     //   (la génération se fait à l'entrée de la Ligue de Fusion). Sinon → placeholder Chimère.
@@ -119,6 +137,7 @@ export function FusionCompareView({ a, b, onClose }: { a: MonInstance; b: MonIns
                     </tbody>
                 </table>
 
+                {pieceLines.length > 0 && <div style={S.moves}>{pieceLines.map((line, i) => <div key={i}>{line}</div>)}</div>}
                 <div style={S.moves}>⚔️ {result.moves.map((id) => getMove(id)?.name ?? id).join(" · ")}</div>
                 <div style={S.legend}><span style={{ color: "#7ee0a0" }}>■</span> mieux que les 2 &nbsp; <span style={{ color: "#e6d36a" }}>■</span> entre &nbsp; <span style={{ color: "#e08a8a" }}>■</span> sous les 2</div>
                 <button style={S.doneBtn} onClick={onClose}>← Retour</button>

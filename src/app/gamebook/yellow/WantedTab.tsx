@@ -6,7 +6,8 @@
 
 import { useEffect, useState } from "react"
 import { SPECIES_IDS, getSpecies, DEX_ULTRA_SECRET } from "@/lib/gamebook/yellow/data/species"
-import { getPlayer, spendReps, grantReps, listMonForTrade, getGameMode } from "@/lib/gamebook/yellow/store/playerStore"
+import { getPlayer, spendReps, grantReps, listMonForTrade, getGameMode, carriedPiece } from "@/lib/gamebook/yellow/store/playerStore"
+import { sanitizeTradePiece, pieceLeavesLine, TRADE_PIECE_KEY } from "@/lib/gamebook/yellow/data/artisane"
 import { notEnoughReps } from "@/lib/gamebook/yellow/data/energyWords"
 import { persistYellowSave } from "@/lib/gamebook/yellow/store/saveManager"
 import { fetchWanted, postWanted, cancelWanted, offerWanted, counterWanted, cancelOffer, acceptWanted, type WantedState, type WantedAd, type WantedOffer, type PriceKind } from "@/lib/gamebook/yellow/frontier/wantedApi"
@@ -21,6 +22,8 @@ const sect: React.CSSProperties = { fontSize: 11, fontWeight: 800, color: "#e0a4
 const repsWord = () => (getGameMode() === "fun" ? "⚡" : "reps ⚡")
 const priceLabel = (k: PriceKind, n: number) => `${n} ${k === "reps" ? repsWord() : "JC 💠"}`
 const monName = (raw: unknown) => { const m = raw as MonInstance; const sp = getSpecies(m?.speciesId); return sp ? `${m.shiny ? "✨" : ""}${m.nickname || sp.name} N.${m.level}` : "Daemon" }
+// ARTISANE (Sartay, 18/11/2026, D3) — la pièce qui voyage avec le Daemon proposé : rangée par le serveur dans le JSON de l'offre.
+const offerPieceTag = (raw: unknown) => { const p = sanitizeTradePiece((raw as Record<string, unknown> | null)?.[TRADE_PIECE_KEY]); return p ? ` · ⚒️ ${p.name}` : "" }
 
 export default function WantedTab({ onToast, claim }: { onToast?: (m: string) => void; claim: () => Promise<void> }) {
     const [st, setSt] = useState<WantedState | null>(null)
@@ -47,6 +50,9 @@ export default function WantedTab({ onToast, claim }: { onToast?: (m: string) =>
 
     // ── VENDEUR : proposer un Daemon (au prix de l'annonce) ──
     const doOffer = (ad: WantedAd, mon: MonInstance) => guard(async () => {
+        // (Sartay, 18/11/2026, D3) vendre un porteur : sa pièce de l'Artisane partira avec lui — on le confirme d'abord.
+        const piece = carriedPiece(mon.uid)
+        if (piece && !window.confirm(`${pieceLeavesLine(piece.name)} Continuer ?`)) return
         const r = await offerWanted(ad.id, mon, ad.price)
         if (r?.ok && r.offer?.id) { listMonForTrade(mon.uid, r.offer.id); persistYellowSave(); setOfferFor(null); onToast?.("🤝 Daemon proposé (grisé)."); await refresh() }
         else if (r?.reason === "gone") { onToast?.("Cette recherche n'existe plus."); await refresh() }
@@ -84,7 +90,7 @@ export default function WantedTab({ onToast, claim }: { onToast?: (m: string) =>
                 <div style={sect}>Proposer un {getSpecies(offerFor.speciesId)?.name} à {offerFor.ownerNickname}</div>
                 <div style={{ fontSize: 10, opacity: 0.7, marginBottom: 6 }}>Prix de départ : {priceLabel(offerFor.priceKind, offerFor.price)} (négociable ensuite).</div>
                 {matches.length === 0 ? <div style={{ fontSize: 12, opacity: 0.7 }}>Aucun {getSpecies(offerFor.speciesId)?.name} libre dans ta réserve (PC).</div>
-                    : matches.map((m) => <button key={m.uid} disabled={busy} onClick={() => doOffer(offerFor, m)} style={{ ...box, textAlign: "left", width: "100%", color: "#fff", cursor: "pointer", marginBottom: 4 }}>{monName(m)}</button>)}
+                    : matches.map((m) => { const p = carriedPiece(m.uid); return <button key={m.uid} disabled={busy} onClick={() => doOffer(offerFor, m)} style={{ ...box, textAlign: "left", width: "100%", color: "#fff", cursor: "pointer", marginBottom: 4 }}>{monName(m)}{p ? ` · ⚒️ ${p.name}` : ""}</button> })}
                 {note && <div style={{ fontSize: 11, color: "#ff9e6b", marginTop: 6 }}>{note}</div>}
                 <button onClick={() => { setOfferFor(null); setNote(null) }} style={{ ...btn("#555"), color: "#fff", marginTop: 6 }}>← Retour</button>
             </>
@@ -99,7 +105,7 @@ export default function WantedTab({ onToast, claim }: { onToast?: (m: string) =>
         const editing = counterFor?.offer.id === o.id
         return (
             <div key={o.id} style={box}>
-                <div style={{ fontSize: 11 }}>{side === "buyer" ? `${o.sellerNickname} propose` : "Ton offre"} : <b>{monName(o.monJson)}</b></div>
+                <div style={{ fontSize: 11 }}>{side === "buyer" ? `${o.sellerNickname} propose` : "Ton offre"} : <b>{monName(o.monJson)}</b>{offerPieceTag(o.monJson)}</div>
                 <div style={{ fontSize: 11, color: "#ffd54a", marginTop: 2 }}>Prix : <b>{priceLabel(o.priceKind, o.price)}</b> <span style={{ opacity: 0.6, fontWeight: 400 }}>(fixé par {o.lastBy === "seller" ? "le vendeur" : "l'acheteur"})</span></div>
                 {editing ? (
                     <div style={{ display: "flex", gap: 4, marginTop: 6, alignItems: "center" }}>

@@ -275,8 +275,10 @@ export interface MonInstance {
     /** SHINY ÉPHÉMÈRE (vœu de Task1) : K.O. qu'il peut encore encaisser avant de redevenir ordinaire. Absent/0 =
      *  shiny naturel (ou pas shiny du tout) : ce mécanisme ne le touche jamais. */
     shinyKoLeft?: number
-    /** STATS FIGÉES (Hall of Fame uniquement) : si présent, fullStats renvoie ces valeurs telles quelles
-     *  (le champion combat avec ses stats exactes du sacre, sans recalcul IV/EV/Saiyan). Jamais persisté. */
+    /** STATS FIGÉES (Hall of Fame, fusions…) : si présent, fullStats part de ces valeurs telles quelles
+     *  (le champion combat avec ses stats exactes du sacre, sans recalcul IV/EV/Saiyan). Jamais persisté.
+     *  ⚠️ INVARIANT (Sartay, 18/11/2026) : elles ne contiennent JAMAIS de pièce de l'Artisane — on fige une instance SANS
+     *  pièce, puis on attache la pièce à part (signatureItem / signatureItem2) : fullStats l'applique PAR-DESSUS. */
     frozenStats?: Record<StatKey, number>
     /** FUSION (Autel de la Chimère) : défense spéciale (SpD) SÉPARÉE de l'attaque spéciale. Un Daemon fusionné
      *  porte frozenStats.spc = SpA (attaque spé, lue nativement en OFFENSE) et frozenSpd = SpD. Le moteur lit
@@ -363,16 +365,27 @@ export interface MonInstance {
     /** ARTISANE — objet tenu SIGNATURE ÉQUIPÉ : boost de stat (+pct %) dont la PRÉCISION conditionne l'activation.
      *  PV = toujours actif (lu dans fullStats, per-combat) ; atk/def/spe/spc/eva = jet PAR TOUR (sigActive, RNG seedé).
      *  DÉRIVÉ de craftedItems (synchronisé dans playerStore) → TRANSIENT (re-dérivé à l'hydrate, jamais sérialisé).
-     *  Voyage avec l'instance (spread toBattleMon) → PvE + PvP déterministes. */
+     *  Voyage avec l'instance (spread toBattleMon) → PvE + PvP déterministes.
+     *  (Sartay, 18/11/2026) Tiré au début de CHAQUE vrai tour pour TOUS les Daemons vivants des deux camps, banc compris
+     *  (engine.rollSignatures) ; appliqué PAR-DESSUS frozenStats (fullStats) → marche aussi sur une fusion et sur une copie
+     *  jouée par l'IA. Valeurs EFFECTIVES et bornées (data/artisane : sanitizePiece / effectivePiece), le moteur ne borne rien. */
     signatureItem?: { stat: "hp" | "atk" | "def" | "spe" | "spc" | "eva"; pct: number; precision: number }
+    /** ARTISANE — 2e PIÈCE, RÉSERVÉE AUX FUSIONS (Sartay, 18/11/2026) : une fusion porte la pièce de CHACUN de ses parents
+     *  (comme heldItem + heldItem2) — signatureItem = celle du parent A (sinon B), signatureItem2 = celle de B quand A en a une.
+     *  Même forme, même règle que signatureItem (tirée à part, drapeau sigActive2 ; deux pièces de la même stat se MULTIPLIENT).
+     *  N'existe jamais sur un Daemon normal (undefined → comportement byte-identique). */
+    signatureItem2?: MonInstance["signatureItem"]
 }
 
 export interface BattleMon extends MonInstance {
     stages: StatStages
     volatiles: Partial<Record<VolatileStatus, number>>
     /** ARTISANE — l'objet signature (atk/def/spe/spc/eva) s'active-t-il CE TOUR ? Roulé à chaque tour sur le RNG
-     *  seedé (jet de précision) → PvP-safe. Les PV ignorent ce drapeau (toujours actifs). Runtime, non persisté. */
+     *  seedé (jet de précision) → PvP-safe. Les PV ignorent ce drapeau (toujours actifs). Runtime, non persisté.
+     *  (Sartay, 18/11/2026) Jamais écrit sur un Daemon sans pièce (non-PV) ; faux pour un Daemon K.O. Lu par l'écran de combat. */
     sigActive?: boolean
+    /** ARTISANE — même drapeau pour la 2e pièce d'une fusion (signatureItem2), tiré juste après la 1re. Runtime, non persisté. */
+    sigActive2?: boolean
     /** BÉNÉDICTION barman (secret, SOLO) : le PROCHAIN coup de ce Daemon est un COUP CRITIQUE garanti,
      *  puis le flag est consommé. Posé quand il boit une potion "triple prix". Runtime, non persisté. */
     nextCritGuaranteed?: boolean

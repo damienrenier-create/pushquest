@@ -353,7 +353,12 @@ function effMoveProfile(
     const type = effMoveType(self, mv)
     const phys = moveCategoryOf({ type, category: mv.category }) === "PHYSICAL"
     if (!mv.effect?.adaptiveStab || !selfTypes.length || !stats) return { type, phys }
-    const a = resolveAdaptiveStab(selfTypes as PokeType[], stats.atk, stats.spc)
+    // ARTISANE (Sartay, 18/11/2026) : comme le moteur (engine.dealMoveDamage), la catégorie d'Apothéose se décide sur les stats
+    //   SANS l'effet des pièces de CE tour — sinon l'IA prévoyait une frappe physique (Attaque boostée) que le moteur jouait en
+    //   Spécial. La valeur offensive, elle, reste lue sur les stats boostées par l'appelant. Sans pièce active : inchangé.
+    const selfSp = self.sigActive || self.sigActive2 ? getSpecies(self.speciesId) : undefined
+    const calm = selfSp ? fullStats({ ...self, sigActive: false, sigActive2: false }, selfSp) : stats
+    const a = resolveAdaptiveStab(selfTypes as PokeType[], calm.atk, calm.spc)
     return { type: a.type, phys: a.isPhysical }
 }
 

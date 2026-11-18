@@ -12,21 +12,37 @@ import { getHeldItem } from "@/lib/gamebook/yellow/data/heldItems"
 import { getMove } from "@/lib/gamebook/yellow/data/moves"
 import { fullStats } from "@/lib/gamebook/yellow/battle/stats"
 import { ivTotal } from "@/lib/gamebook/yellow/data/ivConfig"
-import { getPlayer, listMonForTrade, unlistMon, removeTradedMon, addTradedMonToPc, reconcileListedMons, relockListedMons, grantReps, getGameMode } from "@/lib/gamebook/yellow/store/playerStore"
+import { getPlayer, listMonForTrade, unlistMon, removeTradedMon, addTradedMonToPc, reconcileListedMons, relockListedMons, grantReps, getGameMode, carriedPiece } from "@/lib/gamebook/yellow/store/playerStore"
+import { sanitizeTradePiece, pieceLeavesLine, TRADE_PIECE_KEY } from "@/lib/gamebook/yellow/data/artisane"
 import { persistYellowSave } from "@/lib/gamebook/yellow/store/saveManager"
 import { fetchTroc, postTrocDeposit, postTrocWithdraw, postTrocOffer, postTrocCancelOffer, postTrocRespond, postTrocClaim, postTrocAck, type TrocState, type TrocListing, type TrocOffer } from "@/lib/gamebook/yellow/frontier/trocApi"
 import type { MonInstance } from "@/lib/gamebook/yellow/battle/types"
 import WantedTab from "./WantedTab"
 
-function monLabel(raw: unknown): { name: string; sub: string } {
+/** ARTISANE (Sartay, 18/11/2026, D3) — la pièce qui voyage avec ce Daemon : dans un JSON du Grand Marchand (étal, offre), celle
+ *  rangée par le serveur sous TRADE_PIECE_KEY (rien pour un dépôt d'avant le 18/11) ; pour un Daemon de MA réserve pas encore
+ *  déposé (`local`, le sélecteur), celle de mon sac. */
+function pieceOf(raw: unknown, local: boolean): { name: string } | undefined {
+    const m = raw as (MonInstance & Record<string, unknown>) | null
+    if (!m) return undefined
+    if (local) return typeof m.uid === "string" ? carriedPiece(m.uid) : undefined
+    return sanitizeTradePiece(m[TRADE_PIECE_KEY])
+}
+function monLabel(raw: unknown, local = false): { name: string; sub: string } {
     const m = raw as MonInstance & { nickname?: string }
     const sp = getSpecies(m?.speciesId)
     if (!sp) return { name: "Daemon", sub: "" }
     const iv = m.ivs ? ivTotal(m.ivs) : 0
     const it = getHeldItem(m.heldItem) // l'objet tenu part avec le Daemon échangé
-    return { name: `${m.shiny ? "✨ " : ""}${m.nickname || sp.name}`, sub: `Niv ${m.level} · ${sp.types.join("/")} · IV ${iv}/75${it ? ` · 🎒 ${it.name}` : ""}` }
+    const piece = pieceOf(raw, local) // …et sa pièce de l'Artisane aussi (D3)
+    return { name: `${m.shiny ? "✨ " : ""}${m.nickname || sp.name}`, sub: `Niv ${m.level} · ${sp.types.join("/")} · IV ${iv}/75${it ? ` · 🎒 ${it.name}` : ""}${piece ? ` · ⚒️ ${piece.name}` : ""}` }
 }
-function MonChip({ raw, foreign = false }: { raw: unknown; foreign?: boolean }) {
+/** Confirmation (D3) avant de déposer / proposer un porteur : sa pièce partira avec lui. Sans pièce : rien à demander. */
+function confirmPieceLeaves(mon: MonInstance): boolean {
+    const p = carriedPiece(mon.uid)
+    return !p || window.confirm(`${pieceLeavesLine(p.name)} Continuer ?`)
+}
+function MonChip({ raw, foreign = false, local = false }: { raw: unknown; foreign?: boolean; local?: boolean }) {
     const m = raw as MonInstance & { nickname?: string }
     const sp = getSpecies(m?.speciesId)
     if (!sp) return <div style={{ fontWeight: 800, fontSize: 12 }}>Daemon</div>
@@ -41,8 +57,12 @@ function MonChip({ raw, foreign = false }: { raw: unknown; foreign?: boolean }) 
             </div>
         </div>
     )
-    const { name, sub } = monLabel(raw)
-    const st = fullStats(m, sp)
+    const { name, sub } = monLabel(raw, local)
+    // ARTISANE (Sartay, 18/11/2026, relecture) : un JSON de l'étal ou d'une offre range sa pièce à part (TRADE_PIECE_KEY, sans
+    //   signatureItem) → reposée ici pour que les PV comptent la pièce PV, comme dans le sélecteur (`local`, instance du store) et
+    //   chez le receveur, qui la reçoit équipée. Un signatureItem resté dans le JSON n'est jamais cru (ni à la réception, ni ici).
+    const tp = local ? undefined : sanitizeTradePiece((raw as Record<string, unknown>)[TRADE_PIECE_KEY])
+    const st = fullStats(local ? m : { ...m, signatureItem: tp ? { stat: tp.stat, pct: tp.pct, precision: tp.precision } : undefined }, sp)
     const moves = (m.moves ?? []).map((s) => getMove(s.moveId)).filter(Boolean)
     return (
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -100,12 +120,14 @@ export default function TrocPanel({ onClose, onToast }: { onClose: () => void; o
     const guard = async (fn: () => Promise<void>) => { if (busy) return; setBusy(true); try { await fn() } finally { setBusy(false) } }
 
     const doDeposit = (mon: MonInstance) => guard(async () => {
+        if (!confirmPieceLeaves(mon)) return // (Sartay, 18/11/2026, D3)
         const r = await postTrocDeposit(mon, wantNote)
         if (r?.ok && r.listing?.id) { listMonForTrade(mon.uid, r.listing.id); persistYellowSave(); setPicker(null); setWantNote(""); onToast?.("🛒 Daemon posé sur l'étal (grisé dans ta boîte)."); await refresh() }
         else if (r?.reason === "full") onToast?.("Étal plein (3 max).")
         else onToast?.("Échange indisponible pour l'instant.")
     })
     const doOffer = (listingId: string, mon: MonInstance) => guard(async () => {
+        if (!confirmPieceLeaves(mon)) return // (Sartay, 18/11/2026, D3)
         const r = await postTrocOffer(listingId, mon)
         if (r?.ok && r.offer?.id) { listMonForTrade(mon.uid, r.offer.id); persistYellowSave(); setPicker(null); onToast?.("🤝 Offre envoyée (Daemon grisé)."); await refresh() }
         else if (r?.reason === "gone") { onToast?.("Cet étal n'existe plus."); await refresh() }
@@ -175,7 +197,7 @@ export default function TrocPanel({ onClose, onToast }: { onClose: () => void; o
                             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                                 {pc.map((m) => (
                                     <button key={m.uid} disabled={busy} onClick={() => picker.kind === "deposit" ? doDeposit(m) : doOffer((picker as any).listingId, m)} style={{ textAlign: "left", ...box, cursor: busy ? "default" : "pointer", color: "#fff", opacity: busy ? 0.6 : 1, marginBottom: 0 }}>
-                                        <MonChip raw={m} />
+                                        <MonChip raw={m} local />
                                     </button>
                                 ))}
                             </div>

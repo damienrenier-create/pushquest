@@ -6,7 +6,8 @@
 //  GET  : renvoie les sacres de fusion (du plus récent au plus ancien) pour l'onglet FUSION du Hall of Fame.
 //
 // Stockage : on RÉUTILISE la table LeagueChampion avec world = "fusion:<tier>" → AUCUNE migration. Le team
-// stocke des FusionChampionMon (nom/sprite/types/stats), pas des speciesId (une chimère est éphémère).
+// stocke des FusionChampionMon (nom/sprite/types/stats, + pièces de l'Artisane optionnelles depuis le 18/11/2026), pas des
+// speciesId (une chimère est éphémère).
 // Passe par (prisma as any).leagueChampion (gated, cf. hall-of-fame/) → neutre tant que la table n'existe pas.
 
 import { NextRequest, NextResponse } from "next/server"
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest) {
     if (!tier) return NextResponse.json({ error: "Bad tier" }, { status: 400 })
     // Roster gelé côté client (FusionChampionMon[]) : BORNÉ à l'écriture (relecture 19/10) — les sacres OR sont REJOUÉS dans le
     //   couloir platine par tous les challengers ; une équipe malformée ou gonflée bloquait le palier pour tout le monde.
+    //   (Sartay, 18/11/2026) Les pièces de l'Artisane portées par chaque chimère passent aussi, bornées par sanitizeThroneTeam
+    //   (stat connue, pct 10–40, précision 20–100) ; la salle qui rejoue le sacre les reborne à la reconstruction.
     const team = sanitizeThroneTeam(body.team)
     if (team.length === 0) return NextResponse.json({ error: "Bad team" }, { status: 400 })
 
