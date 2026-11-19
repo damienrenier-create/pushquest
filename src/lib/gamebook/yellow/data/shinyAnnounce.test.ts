@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import fs from "node:fs"
 import path from "node:path"
-import { isShinyEncounter, pickShinyDecoys, SHINY_ANNOUNCE_MS, SHINY_ANNOUNCE_REDUCED_MS, SHINY_DECOYS } from "./encounterTransitions"
+import { isShinyEncounter, pickShinyDecoys, SHINY_ANNOUNCE_MS, SHINY_ANNOUNCE_REDUCED_MS, SHINY_DECOYS, SHINY_ANNOUNCE_FRENZY_SCALE, shinyAnnounceMs, shinyAnnounceScale } from "./encounterTransitions"
 import { zoneSpeciesIds } from "./encounters"
 
 // Sartay, 28/10/2026 : « il existe un écran, une animation spéciale par type… il en faudrait une vraiment dingue pour annoncer
@@ -26,8 +26,24 @@ describe("annonce shiny à la rencontre", () => {
     })
     it("câblage : la transition de rencontre passe la main à l'annonce pour un shiny sauvage", () => {
         const tr = read("src/app/gamebook/yellow/battle/EncounterTransition.tsx")
-        expect(tr).toContain('const shiny = isShinyEncounter({ isWild: battle.isWild, shiny: enemy?.shiny }) ? { sprite: sp?.sprite, name: sp?.name, decoys: shinyDecoySprites(enemy?.speciesId ?? "") } : undefined')
-        expect(tr).toContain("if (fx.shiny) return <ShinyAnnounce sprite={fx.shiny.sprite} name={fx.shiny.name} decoys={fx.shiny.decoys} reduced={reduced} onSkip={skip} seed={fx.key} />")
+        expect(tr).toContain('const shiny = isShinyEncounter({ isWild: battle.isWild, shiny: enemy?.shiny }) ? { sprite: sp?.sprite, name: sp?.name, decoys: shinyDecoySprites(enemy?.speciesId ?? ""), scale: shinyAnnounceScale(shinyFrenzyRunningNow()) } : undefined')
+        expect(tr).toContain("if (fx.shiny) return <ShinyAnnounce sprite={fx.shiny.sprite} name={fx.shiny.name} decoys={fx.shiny.decoys} reduced={reduced} onSkip={skip} seed={fx.key} scale={fx.shiny.scale} />")
+        expect(tr).toContain("dur: shiny ? shinyAnnounceMs(shiny.scale) :")
+    })
+    it("FRÉNÉSIE : l'annonce dure moitié moins (Sartay, 19/11/2026), la version sobre ne change pas", () => {
+        expect(SHINY_ANNOUNCE_FRENZY_SCALE).toBe(0.5)
+        expect(shinyAnnounceScale(false)).toBe(1)
+        expect(shinyAnnounceMs(shinyAnnounceScale(false))).toBe(SHINY_ANNOUNCE_MS)
+        expect(shinyAnnounceMs(shinyAnnounceScale(true))).toBe(3500)
+        const tr = read("src/app/gamebook/yellow/battle/EncounterTransition.tsx")
+        // Lecture SEULE de la frénésie : thiefFrenzyChance lancerait une Frénésie du Voleur en attente.
+        expect(tr).toContain("return shinyFrenzyActive(getShinyFrenzy(), now) || thiefFrenzyActiveHere(now)")
+        expect(tr).not.toMatch(/thiefFrenzyChance\(/)
+        // Le composant met TOUTE la séquence à l'échelle ; la fin de l'anim tombe sur la durée de la transition.
+        const ui = read("src/app/gamebook/yellow/battle/ShinyAnnounce.tsx")
+        expect(ui).toContain("return { ms, T: shinyAnnounceMs(k), BOOM, SLOTS, ROULETTE, FINAL, REVEAL }")
+        expect(ui).toContain("shx-out ${ms(650)}ms ease-in ${T - ms(650)}ms forwards")
+        expect(ui).not.toMatch(/SHINY_ANNOUNCE_MS\b/)
     })
     it("roulette d'ombres : 4 autres Daemons, jamais l'espèce rencontrée, sans doublon, tirage stable pour une graine", () => {
         const pool = ["a", "b", "c", "b", "d", "e", "magnetor", "f"]

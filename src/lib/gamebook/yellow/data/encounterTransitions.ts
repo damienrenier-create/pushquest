@@ -122,6 +122,14 @@ export function isShinyEncounter(d: { isWild: boolean; shiny?: boolean }): boole
  *  (Sartay : « elle peut être plus longue puisque c'est une giga bonne nouvelle ! ») pour la roulette d'ombres. */
 export const SHINY_ANNOUNCE_MS = 7000
 export const SHINY_ANNOUNCE_REDUCED_MS = 1300
+/** ✨ FRÉNÉSIE (du génie ou du Voleur : un pop sur deux est shiny) → l'annonce va DEUX FOIS plus vite (Sartay, 19/11/2026 :
+ *  « pour la frénésie, l'animation pourrait durer moitié moins de temps »). Toute la séquence est mise à l'échelle, rien
+ *  n'est coupé. La version « réduire les animations » (1,3 s) ne change pas. */
+export const SHINY_ANNOUNCE_FRENZY_SCALE = 0.5
+/** Échelle de temps de l'annonce shiny : 1 d'habitude, SHINY_ANNOUNCE_FRENZY_SCALE pendant une frénésie. */
+export function shinyAnnounceScale(frenzy: boolean): number { return frenzy ? SHINY_ANNOUNCE_FRENZY_SCALE : 1 }
+/** Durée de l'annonce shiny (ms) à cette échelle : 7 s d'habitude, 3,5 s pendant une frénésie. */
+export function shinyAnnounceMs(scale: number): number { return Math.round(SHINY_ANNOUNCE_MS * scale) }
 
 /** ROULETTE D'OMBRES (Sartay, 28/10/2026 : « une sorte de roulette de 3-4 ombres histoire de faire stresser encore plus ») :
  *  avant la vraie, les silhouettes de SHINY_DECOYS autres Daemons défilent en ralentissant. */

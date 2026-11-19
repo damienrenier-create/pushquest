@@ -64,4 +64,8 @@ describe("ce sont les captures qui comptent", () => {
         expect(shinyFrenzyCaptureMessage(2)).toContain("2")
         expect(shinyFrenzyCaptureMessage(0)).toMatch(/finie/i)
     })
+
+    it("aucune réplique ne parle d'anniversaire : la frénésie s'offre aussi hors anniversaire (19/11/2026)", () => {
+        for (const left of [0, 1, 2]) expect(shinyFrenzyCaptureMessage(left)).not.toMatch(/anniversaire/i)
+    })
 })

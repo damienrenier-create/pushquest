@@ -41,10 +41,11 @@ export function onShinyCaptured(st: ShinyFrenzyState, now: number): { state: Shi
     return { state: { ...st, left }, done: left === 0, left }
 }
 
-/** Réplique du Dieu Spaghetti à chaque capture de la frénésie. */
+/** Réplique du Dieu Spaghetti à chaque capture de la frénésie. Sans « anniversaire » depuis le 19/11/2026 : la frénésie
+ *  est aussi offerte hors anniversaire (Kingme, GigueMan, Zyran, DaKumba — « parce que ce sont des gens bons »). */
 export function shinyFrenzyCaptureMessage(left: number): string {
-    if (left <= 0) return "🍝 « Trois shiny dans ta besace… la fête est finie, mortel. Les étoiles reprennent leur rythme habituel. Joyeux anniversaire. »"
-    return `🍝 « Un shiny de plus pour ton anniversaire ! Encore ${left} à capturer avant que les étoiles ne se calment. »`
+    if (left <= 0) return "🍝 « Ta besace brille de mille feux… la fête est finie, mortel. Les étoiles reprennent leur rythme habituel. »"
+    return `🍝 « Un shiny de plus dans ta besace ! Encore ${left} à capturer avant que les étoiles ne se calment. »`
 }
 
 /** 🤫 SECRET — lit l'état de frénésie dans des flags de save BRUTS (JSON Prisma, côté serveur) : `{ until, left }`

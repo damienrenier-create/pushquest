@@ -10,13 +10,21 @@ import { useEffect, useRef, useState } from "react"
 import { useBattle, getSnapshot as getBattleSnapshot, isFusionLeagueTrainer } from "@/lib/gamebook/yellow/store/battleStore"
 import { setEncounterFxActive } from "@/lib/gamebook/yellow/store/encounterFxStore"
 import { getSpecies } from "@/lib/gamebook/yellow/data/species"
-import { pickTransition, ETX_VARIANTS, isShinyEncounter, pickShinyDecoys, SHINY_ANNOUNCE_MS, SHINY_ANNOUNCE_REDUCED_MS, SHINY_DECOYS, SHINY_DECOY_FALLBACK, type EtxProfile, type EtxVariant } from "@/lib/gamebook/yellow/data/encounterTransitions"
+import { pickTransition, ETX_VARIANTS, isShinyEncounter, pickShinyDecoys, shinyAnnounceMs, shinyAnnounceScale, SHINY_ANNOUNCE_REDUCED_MS, SHINY_DECOYS, SHINY_DECOY_FALLBACK, type EtxProfile, type EtxVariant } from "@/lib/gamebook/yellow/data/encounterTransitions"
 import { getPokedex } from "@/lib/gamebook/yellow/store/pokedexStore"
-import { getCurrentMapId, effectiveRunWorld } from "@/lib/gamebook/yellow/store/playerStore"
+import { getCurrentMapId, effectiveRunWorld, getShinyFrenzy, thiefFrenzyActiveHere } from "@/lib/gamebook/yellow/store/playerStore"
+import { shinyFrenzyActive } from "@/lib/gamebook/yellow/data/shinyFrenzy"
 import { zoneSpeciesIds } from "@/lib/gamebook/yellow/data/encounters"
 import ShinyAnnounce from "./ShinyAnnounce"
 
-interface ActiveFx { profile: EtxProfile; variant: EtxVariant; danger: boolean; dur: number; count: number; bloom: boolean; shake: boolean; key: number; shiny?: { sprite?: string; name?: string; decoys: string[] } }
+interface ActiveFx { profile: EtxProfile; variant: EtxVariant; danger: boolean; dur: number; count: number; bloom: boolean; shake: boolean; key: number; shiny?: { sprite?: string; name?: string; decoys: string[]; scale: number } }
+
+/** ✨ Une FRÉNÉSIE court-elle (génie ou Voleur : un pop sur deux est shiny) ? Lecture seule — surtout pas thiefFrenzyChance,
+ *  qui LANCE une Frénésie du Voleur en attente. Pendant une frénésie, l'annonce va deux fois plus vite (19/11/2026). */
+function shinyFrenzyRunningNow(): boolean {
+    const now = Date.now()
+    return shinyFrenzyActive(getShinyFrenzy(), now) || thiefFrenzyActiveHere(now)
+}
 
 /** Ombres de la roulette, des plus plausibles aux moins (Sartay, 28/10/2026) : les Daemons déjà croisés DANS CETTE ZONE, puis
  *  les 5 derniers Daemons vus, puis le reste de la faune de la zone, puis des communs. Avec sprite, hors légendaires. */
@@ -59,11 +67,11 @@ export default function EncounterTransition() {
             })
             const v = ETX_VARIANTS[variant]
             // ✨ SHINY SAUVAGE : l'annonce dédiée remplace l'anim de type (cf. ShinyAnnounce).
-            const shiny = isShinyEncounter({ isWild: battle.isWild, shiny: enemy?.shiny }) ? { sprite: sp?.sprite, name: sp?.name, decoys: shinyDecoySprites(enemy?.speciesId ?? "") } : undefined
+            const shiny = isShinyEncounter({ isWild: battle.isWild, shiny: enemy?.shiny }) ? { sprite: sp?.sprite, name: sp?.name, decoys: shinyDecoySprites(enemy?.speciesId ?? ""), scale: shinyAnnounceScale(shinyFrenzyRunningNow()) } : undefined
             keyRef.current += 1
             setFx({
                 profile, variant, danger, shiny,
-                dur: shiny ? SHINY_ANNOUNCE_MS : Math.round(profile.durationMs * v.durationScale) + 450, // +0,5 s : l'anim de rencontre un peu plus posée
+                dur: shiny ? shinyAnnounceMs(shiny.scale) : Math.round(profile.durationMs * v.durationScale) + 450, // +0,5 s : l'anim de rencontre un peu plus posée
                 count: Math.round(profile.particle.count * v.particleScale),
                 bloom: !!profile.bloom || v.bloom,
                 shake: !!profile.shake || v.shake,
@@ -104,7 +112,7 @@ export default function EncounterTransition() {
     const grad = `linear-gradient(135deg, ${c1}, ${c2})`
     const skip = () => setFx(null)
 
-    if (fx.shiny) return <ShinyAnnounce sprite={fx.shiny.sprite} name={fx.shiny.name} decoys={fx.shiny.decoys} reduced={reduced} onSkip={skip} seed={fx.key} />
+    if (fx.shiny) return <ShinyAnnounce sprite={fx.shiny.sprite} name={fx.shiny.name} decoys={fx.shiny.decoys} reduced={reduced} onSkip={skip} seed={fx.key} scale={fx.shiny.scale} />
 
     // Mode accessible : simple fondu, aucun mouvement/particule/flash.
     if (reduced) {

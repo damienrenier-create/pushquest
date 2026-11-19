@@ -11,17 +11,23 @@
 //   3. RÉVÉLATION : grand flash d'or, soleil d'or, gerbes d'étoiles, le Daemon dans ses couleurs, « SHINY ! » lettre par
 //      lettre avec un reflet ; puis l'écran s'ouvre sur le combat.
 // CSS seul ; prefers-reduced-motion → simple fondu, sans flash ni mouvement.
+// FRÉNÉSIE (19/11/2026, Sartay : « l'animation pourrait durer moitié moins de temps ») : `scale` = 0,5 → la même séquence,
+// deux fois plus vite (3,5 s). Les boucles (paillettes, strass, reflets) gardent leur rythme ; seuls leurs départs suivent.
 
 import { useMemo, type CSSProperties } from "react"
 import { SHINY_FILTER } from "@/lib/gamebook/yellow/data/shinyFx"
-import { SHINY_ANNOUNCE_MS, SHINY_ANNOUNCE_REDUCED_MS } from "@/lib/gamebook/yellow/data/encounterTransitions"
+import { SHINY_ANNOUNCE_REDUCED_MS, shinyAnnounceMs } from "@/lib/gamebook/yellow/data/encounterTransitions"
 
-const T = SHINY_ANNOUNCE_MS
-const BOOM = 1050 // l'étincelle explose
-const SLOTS = [300, 340, 400, 500] // durée de chaque ombre de la roulette : de plus en plus lente
-const ROULETTE = BOOM + 100 // première ombre
-const FINAL = ROULETTE + SLOTS.reduce((a, b) => a + b, 0) // la vraie silhouette s'arrête
-const REVEAL = FINAL + 1150 // révélation (après deux battements de cœur)
+/** Minutage de la séquence à l'échelle `k` (1 = 7 s ; 0,5 = frénésie, 3,5 s). À k = 1, valeurs identiques à l'origine. */
+function timeline(k: number) {
+    const ms = (x: number) => Math.round(x * k)
+    const BOOM = ms(1050) // l'étincelle explose
+    const SLOTS = [300, 340, 400, 500].map(ms) // durée de chaque ombre de la roulette : de plus en plus lente
+    const ROULETTE = BOOM + ms(100) // première ombre
+    const FINAL = ROULETTE + SLOTS.reduce((a, b) => a + b, 0) // la vraie silhouette s'arrête
+    const REVEAL = FINAL + ms(1150) // révélation (après deux battements de cœur)
+    return { ms, T: shinyAnnounceMs(k), BOOM, SLOTS, ROULETTE, FINAL, REVEAL }
+}
 const TITLE = "SHINY !"
 // Ors, du plus clair au plus profond, et le blanc des éclats.
 const GOLDS = ["#fff8d6", "#ffe48a", "#f7c948", "#e8aa1f", "#c98b0e"]
@@ -43,8 +49,11 @@ function studPositions(): { left: number; top: number }[] {
 }
 const STUDS = studPositions()
 
-export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSkip, seed = 1 }: { sprite?: string; name?: string; decoys?: string[]; reduced: boolean; onSkip: () => void; seed?: number }) {
+export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSkip, seed = 1, scale = 1 }: { sprite?: string; name?: string; decoys?: string[]; reduced: boolean; onSkip: () => void; seed?: number; scale?: number }) {
+    const tl = useMemo(() => timeline(scale), [scale])
+    const { ms, T, BOOM, SLOTS, ROULETTE, FINAL, REVEAL } = tl
     const { sparks, glitter } = useMemo(() => {
+        const { ms, BOOM, REVEAL } = tl
         const r = rng(seed)
         const sparks = Array.from({ length: 40 }, (_, i) => {
             const angle = (i / 40) * Math.PI * 2 + r() * 0.35
@@ -55,7 +64,7 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
                 tx: Math.round(Math.cos(angle) * dist), ty: Math.round(Math.sin(angle) * dist),
                 rot: Math.round(180 + r() * 360) * (i % 2 ? 1 : -1),
                 size: Math.round(13 + r() * 16),
-                delay: REVEAL + 40 + (i % 12) * 45 + Math.round(r() * 140),
+                delay: REVEAL + ms(40 + (i % 12) * 45 + r() * 140),
             }
         })
         // Paillettes : une pluie fine pendant la roulette, puis une averse à la révélation.
@@ -66,11 +75,11 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
                 size: (early ? 2 : 3) + Math.round(r() * (early ? 3 : 4)), diamond: i % 3 !== 0,
                 color: i % 7 === 0 ? "#ffffff" : GOLDS[Math.floor(r() * GOLDS.length)],
                 dur: 1100 + Math.round(r() * 800),
-                delay: early ? BOOM + Math.round(r() * (REVEAL - BOOM)) : REVEAL + Math.round(r() * 900),
+                delay: early ? BOOM + Math.round(r() * (REVEAL - BOOM)) : REVEAL + ms(r() * 900),
             }
         })
         return { sparks, glitter }
-    }, [seed])
+    }, [seed, tl])
     const label = name ? `${name} chromatique` : "Un Daemon chromatique"
     const shadows = decoys.slice(0, SLOTS.length)
     const slotStart = (i: number) => ROULETTE + SLOTS.slice(0, i).reduce((a, b) => a + b, 0)
@@ -86,14 +95,14 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
     }
 
     return (
-        <div style={{ ...S.overlay, animation: `shx-shake 420ms ease-in-out ${BOOM}ms, shx-shake 560ms ease-in-out ${REVEAL}ms, shx-out 650ms ease-in ${T - 650}ms forwards` }} role="status" aria-live="polite" aria-label={`SHINY ! ${label}`}>
+        <div style={{ ...S.overlay, animation: `shx-shake ${ms(420)}ms ease-in-out ${BOOM}ms, shx-shake ${ms(560)}ms ease-in-out ${REVEAL}ms, shx-out ${ms(650)}ms ease-in ${T - ms(650)}ms forwards` }} role="status" aria-live="polite" aria-label={`SHINY ! ${label}`}>
             <style>{KEYFRAMES}</style>
             {/* Nuit dorée */}
             <div style={{ ...S.fill, background: "radial-gradient(circle at 50% 44%, #3d2a07 0%, #1a1104 55%, #070402 100%)" }} />
             {/* Rayons or pâle : discrets pendant la roulette, éclatants à la révélation */}
-            <div style={{ ...S.disk, background: "repeating-conic-gradient(rgba(255,240,180,.62) 0deg 3deg, transparent 3deg 12deg)", animation: `shx-rays ${T - BOOM}ms linear ${BOOM - 50}ms both` }} />
+            <div style={{ ...S.disk, background: "repeating-conic-gradient(rgba(255,240,180,.62) 0deg 3deg, transparent 3deg 12deg)", animation: `shx-rays ${T - BOOM}ms linear ${BOOM - ms(50)}ms both` }} />
             {/* Soleil d'or (reflets métalliques) : il éclate à la révélation */}
-            <div style={{ ...S.disk, background: "conic-gradient(from 0deg, #fff3b0, #f5c542 12%, #9c6a08 25%, #ffe48a 37%, #d99a1e 50%, #fff8d6 62%, #f5c542 75%, #9c6a08 87%, #fff3b0)", mixBlendMode: "screen", animation: `shx-burst 2400ms cubic-bezier(.16,.84,.3,1) ${REVEAL}ms both` }} />
+            <div style={{ ...S.disk, background: "conic-gradient(from 0deg, #fff3b0, #f5c542 12%, #9c6a08 25%, #ffe48a 37%, #d99a1e 50%, #fff8d6 62%, #f5c542 75%, #9c6a08 87%, #fff3b0)", mixBlendMode: "screen", animation: `shx-burst ${ms(2400)}ms cubic-bezier(.16,.84,.3,1) ${REVEAL}ms both` }} />
             {/* Pluie de paillettes */}
             {glitter.map((g, i) => (
                 <span key={`g${i}`} style={{
@@ -104,22 +113,22 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
                 }} />
             ))}
             {/* L'étincelle qui grossit avant l'explosion */}
-            <div style={{ ...S.center, ...S.star, animation: `shx-star ${BOOM - 150}ms cubic-bezier(.55,0,.9,.4) 150ms both` }}>✦</div>
+            <div style={{ ...S.center, ...S.star, animation: `shx-star ${BOOM - ms(150)}ms cubic-bezier(.55,0,.9,.4) ${ms(150)}ms both` }}>✦</div>
             {/* ROULETTE D'OMBRES : lumière dorée derrière les silhouettes, 4 autres Daemons qui défilent, puis la vraie */}
-            <div style={{ ...S.center, ...S.spotLight, animation: `shx-window ${REVEAL + 300 - ROULETTE}ms ease-out ${ROULETTE}ms both` }} />
+            <div style={{ ...S.center, ...S.spotLight, animation: `shx-window ${REVEAL + ms(300) - ROULETTE}ms ease-out ${ROULETTE}ms both` }} />
             {shadows.map((src, i) => (
                 <img key={`d${i}`} src={src} alt="" style={{ ...S.center, ...S.sprite, filter: SIL_FILTER, animation: `shx-slot ${SLOTS[i]}ms ease-out ${slotStart(i)}ms both` }} />
             ))}
             {[...shadows.map((_, i) => slotStart(i)), FINAL].map((at, i) => (
-                <div key={`r${i}`} style={{ ...S.center, ...S.ring, animation: `shx-ring 520ms ease-out ${at}ms both` }} />
+                <div key={`r${i}`} style={{ ...S.center, ...S.ring, animation: `shx-ring ${ms(520)}ms ease-out ${at}ms both` }} />
             ))}
             {sprite && (
                 <>
-                    <img src={sprite} alt="" style={{ ...S.center, ...S.sprite, filter: SIL_FILTER, animation: `shx-sil-final ${REVEAL + 260 - FINAL}ms ease-out ${FINAL}ms both` }} />
+                    <img src={sprite} alt="" style={{ ...S.center, ...S.sprite, filter: SIL_FILTER, animation: `shx-sil-final ${REVEAL + ms(260) - FINAL}ms ease-out ${FINAL}ms both` }} />
                     {/* Révélé : sur un halo sombre (un Daemon doré ressort sur l'or), étoiles d'or en orbite */}
-                    <div style={{ ...S.center, ...S.spot, animation: `shx-orbit-in 500ms ease-out ${REVEAL - 100}ms both` }} />
-                    <img src={sprite} alt="" style={{ ...S.center, ...S.sprite, filter: SHINY_FILTER, animation: `shx-reveal 700ms cubic-bezier(.34,1.56,.64,1) ${REVEAL}ms both, shx-bob 1200ms ease-in-out ${REVEAL + 700}ms infinite alternate` }} />
-                    <div style={{ ...S.center, ...S.orbit, animation: `shx-orbit-in 400ms ease-out ${REVEAL}ms both, shx-spin 2400ms linear ${REVEAL}ms infinite` }}>
+                    <div style={{ ...S.center, ...S.spot, animation: `shx-orbit-in ${ms(500)}ms ease-out ${REVEAL - ms(100)}ms both` }} />
+                    <img src={sprite} alt="" style={{ ...S.center, ...S.sprite, filter: SHINY_FILTER, animation: `shx-reveal ${ms(700)}ms cubic-bezier(.34,1.56,.64,1) ${REVEAL}ms both, shx-bob 1200ms ease-in-out ${REVEAL + ms(700)}ms infinite alternate` }} />
+                    <div style={{ ...S.center, ...S.orbit, animation: `shx-orbit-in ${ms(400)}ms ease-out ${REVEAL}ms both, shx-spin 2400ms linear ${REVEAL}ms infinite` }}>
                         {Array.from({ length: 8 }).map((_, i) => (
                             <span key={i} style={{ position: "absolute", left: "50%", top: "50%", fontSize: i % 2 ? 13 : 17, color: i % 4 === 0 ? "#ffffff" : "#ffe48a", textShadow: "0 0 6px #ffd75a, 0 0 12px #e8aa1f", transform: `rotate(${i * 45}deg) translateY(-78px) rotate(${-i * 45}deg)`, transformOrigin: "0 0" }}>✦</span>
                         ))}
@@ -131,7 +140,7 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
                 <span key={i} style={{
                     ...S.center, fontSize: p.size, lineHeight: 1, pointerEvents: "none", color: p.color, textShadow: "0 0 6px #ffd75a, 0 0 14px #e8aa1f",
                     ["--tx" as string]: `${p.tx}px`, ["--ty" as string]: `${p.ty}px`, ["--rot" as string]: `${p.rot}deg`,
-                    animation: `shx-spark 1700ms cubic-bezier(.12,.8,.3,1) ${p.delay}ms both`,
+                    animation: `shx-spark ${ms(1700)}ms cubic-bezier(.12,.8,.3,1) ${p.delay}ms both`,
                 } as CSSProperties}>{p.glyph}</span>
             ))}
             {/* Cadre de strass : chaque pierre s'allume tour à tour (chenillard) */}
@@ -140,7 +149,7 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
                     position: "absolute", left: `${s.left}%`, top: `${s.top}%`, width: 9, height: 9, transform: "translate(-50%,-50%) rotate(45deg)",
                     background: "linear-gradient(135deg, #ffffff 0%, #fff3b0 35%, #d9a520 70%, #fff8d6 100%)", boxShadow: "0 0 6px rgba(255,236,170,.95)",
                     borderRadius: 1, pointerEvents: "none",
-                    animation: `shx-stud-in 300ms ease-out ${BOOM + (i % 6) * 40}ms both, shx-twinkle 900ms ease-in-out ${BOOM + 300 + (i * 70) % 900}ms infinite`,
+                    animation: `shx-stud-in ${ms(300)}ms ease-out ${BOOM + ms((i % 6) * 40)}ms both, shx-twinkle 900ms ease-in-out ${BOOM + ms(300 + (i * 70) % 900)}ms infinite`,
                 }} />
             ))}
             {/* « ? ? ? » qui tremble pendant la roulette… */}
@@ -150,15 +159,15 @@ export default function ShinyAnnounce({ sprite, name, decoys = [], reduced, onSk
             {/* … puis SHINY ! lettre par lettre, en or, avec un reflet qui passe */}
             <div style={S.title}>
                 {Array.from(TITLE).map((ch, i) => (
-                    <span key={i} style={{ display: "inline-block", whiteSpace: "pre", animation: `shx-letter 620ms cubic-bezier(.34,1.56,.64,1) ${REVEAL + 250 + i * 85}ms both, shx-wave 900ms ease-in-out ${REVEAL + 1000 + i * 85}ms infinite alternate` }}>
-                        <span style={{ ...S.gold, animation: `shx-sheen 1600ms linear ${REVEAL + 550 + i * 110}ms infinite` }}>{ch}</span>
+                    <span key={i} style={{ display: "inline-block", whiteSpace: "pre", animation: `shx-letter ${ms(620)}ms cubic-bezier(.34,1.56,.64,1) ${REVEAL + ms(250 + i * 85)}ms both, shx-wave 900ms ease-in-out ${REVEAL + ms(1000 + i * 85)}ms infinite alternate` }}>
+                        <span style={{ ...S.gold, animation: `shx-sheen 1600ms linear ${REVEAL + ms(550 + i * 110)}ms infinite` }}>{ch}</span>
                     </span>
                 ))}
             </div>
-            <div style={{ ...S.subtitle, animation: `shx-sub 500ms ease-out ${REVEAL + 800}ms both` }}><span style={S.pill}>✦ {label} ✦</span></div>
+            <div style={{ ...S.subtitle, animation: `shx-sub ${ms(500)}ms ease-out ${REVEAL + ms(800)}ms both` }}><span style={S.pill}>✦ {label} ✦</span></div>
             {/* Flashs : blanc chaud à l'explosion, grand flash d'or à la révélation */}
-            <div style={{ ...S.fill, background: "#fff8e1", opacity: 0, pointerEvents: "none", animation: `shx-flash 480ms ease-out ${BOOM}ms both` }} />
-            <div style={{ ...S.fill, background: "#ffe9a0", opacity: 0, pointerEvents: "none", animation: `shx-flash 620ms ease-out ${REVEAL}ms both` }} />
+            <div style={{ ...S.fill, background: "#fff8e1", opacity: 0, pointerEvents: "none", animation: `shx-flash ${ms(480)}ms ease-out ${BOOM}ms both` }} />
+            <div style={{ ...S.fill, background: "#ffe9a0", opacity: 0, pointerEvents: "none", animation: `shx-flash ${ms(620)}ms ease-out ${REVEAL}ms both` }} />
             <button onClick={onSkip} style={S.skipBtn}>⏩ Passer (B)</button>
         </div>
     )
