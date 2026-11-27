@@ -12,6 +12,6 @@ export default defineConfig({
     },
     test: {
         environment: "node",
-        include: ["src/lib/gamebook/yellow/**/*.test.ts"],
+        include: ["src/lib/gamebook/yellow/**/*.test.ts", "src/lib/mcp/**/*.test.ts"], // + connecteur Claude (27/11/2026)
     },
 })
