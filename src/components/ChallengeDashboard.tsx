@@ -143,10 +143,22 @@ const DEFAULT_DASHBOARD_DATA: DashboardData = {
     graphs: { myDaily: [] }
 }
 
+// Les cases que le joueur remplit : séries (comparées par une clé texte), Sally, Horloge, 300 (en secondes).
+type Drafts = { sets: string; sally: number; clock: number; clock300: number }
+type SetsDraft = { pushups: (number | "")[]; pullups: (number | "")[]; squats: (number | "")[]; planks: (number | "")[] }
+function setsKey(s: SetsDraft) {
+    return [s.pushups, s.pullups, s.squats, s.planks].map((a) => (a ?? []).join(",")).join("|")
+}
+
 export default function ChallengeDashboard() {
     const router = useRouter()
     const searchParams = useSearchParams()
-    const { data: session } = useSession()
+    const { data: session, status: sessionStatus } = useSession()
+    // L'IDENTIFIANT (une chaîne), pas l'objet session : next-auth revérifie la session à chaque retour sur l'onglet ou
+    //   l'appli et renvoie un NOUVEL objet pour le même joueur. Dépendre de l'objet relançait tout le chargement et
+    //   écrasait les séries tapées (Sartay, 28/11/2026 : « le desk se met à jour 2x et on perd nos encodages »).
+    const myId = (session?.user as any)?.id as string | undefined
+    const sessionReady = sessionStatus !== "loading"
     const [data, setData] = useState<DashboardData>(DEFAULT_DASHBOARD_DATA)
     const [loading, setLoading] = useState(true)
     // isGuest n'est pas dans la session NextAuth → on le lit via /api/user/me (null = inconnu).
@@ -176,6 +188,19 @@ export default function ChallengeDashboard() {
     const [rewardDetail, setRewardDetail] = useState<any | null>(null)
 
     const lastInputRef = useRef<HTMLInputElement | null>(null)
+
+    // Garde-fou des cases : un rechargement ne remplace une case QUE si le joueur n'y a pas touché depuis le dernier
+    //   chargement (ou si c'est un autre jour, ou la case qu'il vient d'enregistrer). Ce qui est tapé et pas encore
+    //   enregistré n'est jamais effacé par un rechargement.
+    const draftRef = useRef<Drafts>({ sets: setsKey(localSets), sally: 0, clock: 0, clock300: 0 })
+    useEffect(() => {
+        draftRef.current = { sets: setsKey(localSets), sally: sallyReps, clock: clockMin * 60 + clockSec, clock300: clock300Min * 60 + clock300Sec }
+    }, [localSets, sallyReps, clockMin, clockSec, clock300Min, clock300Sec])
+    const serverRef = useRef<{ date: string | null } & Drafts>({ date: null, sets: setsKey(localSets), sally: 0, clock: 0, clock300: 0 })
+    const moodRef = useRef("")
+    useEffect(() => { moodRef.current = mood }, [mood])
+    const serverMoodRef = useRef("")
+    const loadedTodayRef = useRef<string | null>(null) // le jour (Paris) du dernier chargement réussi
 
     const showToast = useCallback((message: string, type: 'success' | 'error') => {
         setNotification({ id: Date.now().toString(), message, type })
@@ -218,15 +243,20 @@ export default function ChallengeDashboard() {
                 const s = await res.json()
                 setStatuses(s)
                 // If current user has a status, pre-fill the mood input
-                const myStatus = s.find((x: any) => x.userId === (session?.user as any)?.id)
-                if (myStatus) setMood(myStatus.content)
+                const myStatus = s.find((x: any) => x.userId === myId)
+                if (myStatus) {
+                    // Seulement si le joueur n'est pas en train d'écrire un autre mood.
+                    if (moodRef.current === serverMoodRef.current) setMood(myStatus.content)
+                    serverMoodRef.current = myStatus.content
+                }
             }
         } catch (err) {
             console.error("Fetch Statuses Error:", err)
         }
-    }, [session?.user, setStatuses, setMood]) // session.user is a dependency because of myStatus check
+    }, [myId, setStatuses, setMood])
 
-    const fetchData = useCallback(async (dateISO?: string) => {
+    // `saved` = la case que le joueur vient d'enregistrer : elle reprend la valeur du serveur même s'il l'avait modifiée.
+    const fetchData = useCallback(async (dateISO?: string, saved?: keyof Drafts) => {
         try {
             const url = dateISO ? `/api/dashboard?date=${dateISO}` : "/api/dashboard"
             const res = await fetch(url)
@@ -235,7 +265,6 @@ export default function ChallengeDashboard() {
 
                 // --- Competitive Notifications Detection ---
                 if (d.badges?.competitive?.events?.length > 0) {
-                    const myId = (session?.user as any)?.id;
                     const latestEvents = d.badges.competitive.events.filter((ev: any) =>
                         new Date(ev.createdAt).getTime() > lastFetchTime.current
                     );
@@ -286,22 +315,33 @@ export default function ChallengeDashboard() {
                 }
                 lastFetchTime.current = Date.now()
 
-                setData(d)
-                setSelectedDate(d.selectedDateISO || getTodayISO())
-                setSallyReps(d.sallyUp?.selectedDateReps || 0)
-                const clockTotal = d.clockChallenge?.selectedDateSeconds || 0
-                setClockMin(Math.floor(clockTotal / 60))
-                setClockSec(clockTotal % 60)
-                const clock300Total = d.clock300?.selectedDateSeconds || 0
-                setClock300Min(Math.floor(clock300Total / 60))
-                setClock300Sec(clock300Total % 60)
-
-                setLocalSets({
+                const nextDate = d.selectedDateISO || getTodayISO()
+                const nextSets: SetsDraft = {
                     pushups: d.setsSelected?.pushups?.length > 0 ? d.setsSelected.pushups : [""],
                     pullups: d.setsSelected?.pullups?.length > 0 ? d.setsSelected.pullups : [""],
                     squats: d.setsSelected?.squats?.length > 0 ? d.setsSelected.squats : [""],
                     planks: d.setsSelected?.planks?.length > 0 ? d.setsSelected.planks : [""],
-                })
+                }
+                const clockTotal = d.clockChallenge?.selectedDateSeconds || 0
+                const clock300Total = d.clock300?.selectedDateSeconds || 0
+                const server: Drafts = { sets: setsKey(nextSets), sally: d.sallyUp?.selectedDateReps || 0, clock: clockTotal, clock300: clock300Total }
+                const prev = serverRef.current
+                const replace = (k: keyof Drafts) => prev.date !== nextDate || saved === k || draftRef.current[k] === prev[k]
+                serverRef.current = { date: nextDate, ...server }
+                loadedTodayRef.current = getTodayISO()
+
+                setData(d)
+                setSelectedDate(nextDate)
+                if (replace("sally")) setSallyReps(server.sally)
+                if (replace("clock")) {
+                    setClockMin(Math.floor(clockTotal / 60))
+                    setClockSec(clockTotal % 60)
+                }
+                if (replace("clock300")) {
+                    setClock300Min(Math.floor(clock300Total / 60))
+                    setClock300Sec(clock300Total % 60)
+                }
+                if (replace("sets")) setLocalSets(nextSets)
             }
         } catch (err) {
             showToast("Erreur de chargement", "error")
@@ -309,7 +349,7 @@ export default function ChallengeDashboard() {
             setLoading(false)
             fetchStatuses()
         }
-    }, [session?.user, showToast, setData, setSelectedDate, setSallyReps, setClockMin, setClockSec, setClock300Min, setClock300Sec, setLocalSets, fetchStatuses, getTodayISO])
+    }, [myId, showToast, setData, setSelectedDate, setSallyReps, setClockMin, setClockSec, setClock300Min, setClock300Sec, setLocalSets, fetchStatuses, getTodayISO])
 
     useEffect(() => {
         const tab = searchParams.get('tab')
@@ -320,8 +360,25 @@ export default function ChallengeDashboard() {
 
     useEffect(() => {
         fetchQuickData()
+    }, [fetchQuickData])
+
+    // Un seul chargement complet à l'ouverture : on attend que la session soit lue (sinon chargement sans joueur, puis
+    //   un second dès qu'il arrive). Ensuite, plus rien tant que le joueur ne change pas.
+    useEffect(() => {
+        if (!sessionReady) return
         fetchData()
-    }, [fetchData, fetchQuickData])
+    }, [sessionReady, fetchData])
+
+    // Seule exception au retour sur l'appli : le JOUR a changé depuis le dernier chargement (appli restée ouverte
+    //   la nuit). On recharge alors sur aujourd'hui, sinon les séries du matin partiraient sur la date d'hier.
+    useEffect(() => {
+        const onVisible = () => {
+            if (document.visibilityState !== "visible") return
+            if (loadedTodayRef.current && loadedTodayRef.current !== getTodayISO()) fetchData()
+        }
+        document.addEventListener("visibilitychange", onVisible)
+        return () => document.removeEventListener("visibilitychange", onVisible)
+    }, [fetchData, getTodayISO])
 
     const handleSwitchEgo = async () => {
         const currentLeague = (session?.user as any)?.league || "POMPES";
@@ -502,7 +559,7 @@ export default function ChallengeDashboard() {
                 showToast("Progression sauvegardée", "success")
                 setHonorChecked(false)
                 setShowHonorPopup(null)
-                fetchData(selectedDate)
+                fetchData(selectedDate, "sets")
             }
         } catch (err) {
             showToast("Erreur réseau", "error")
@@ -524,7 +581,7 @@ export default function ChallengeDashboard() {
             })
             if (res.ok) {
                 showToast("Sally Up sauvegardé", "success")
-                fetchData(selectedDate)
+                fetchData(selectedDate, "sally")
             }
         } catch (err) {
             showToast("Erreur réseau", "error")
@@ -548,7 +605,7 @@ export default function ChallengeDashboard() {
             })
             if (res.ok) {
                 showToast("Temps de l'Horloge sauvegardé", "success")
-                fetchData(selectedDate)
+                fetchData(selectedDate, "clock")
             }
         } catch (err) {
             showToast("Erreur réseau", "error")
@@ -569,7 +626,7 @@ export default function ChallengeDashboard() {
             })
             if (res.ok) {
                 showToast("Temps des 300 sauvegardé", "success")
-                fetchData(selectedDate)
+                fetchData(selectedDate, "clock300")
             }
         } catch (err) {
             showToast("Erreur réseau", "error")
