@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     const identifier = (form.identifier ?? "").trim().slice(0, 120)
     const sess = await sessionPlayer()
     const again = (error: string, status: number) =>
-        html(playerConsentPage({ appName: r.client.name, redirectHost: back.host, query: form.q ?? "", identifier, error, sessionNickname: sess?.nickname }), status)
+        html(playerConsentPage({ appName: r.client.name, redirectHost: back.host, query: form.q ?? "", identifier, error, sessionNickname: sess?.nickname }), status, q.redirect_uri)
 
     // « Autoriser » avec la session du jeu ouverte dans ce navigateur (code oublié).
     if (form.via === "session") {

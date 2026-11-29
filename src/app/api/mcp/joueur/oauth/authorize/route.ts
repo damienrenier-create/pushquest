@@ -14,5 +14,5 @@ export async function GET(req: Request) {
     const q = Object.fromEntries(url.searchParams)
     const r = checkAuthRequest(key, q)
     if (!r.ok) return html(errorPage(r.error), 400)
-    return html(playerConsentPage({ appName: r.client.name, redirectHost: new URL(q.redirect_uri).host, query: url.searchParams.toString(), sessionNickname: (await sessionPlayer())?.nickname }))
+    return html(playerConsentPage({ appName: r.client.name, redirectHost: new URL(q.redirect_uri).host, query: url.searchParams.toString(), sessionNickname: (await sessionPlayer())?.nickname }), 200, q.redirect_uri)
 }

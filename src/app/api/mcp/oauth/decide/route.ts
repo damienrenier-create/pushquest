@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     }
     if (!passwordMatches(form.password, process.env.MCP_PASSWORD_HASH)) {
         await new Promise((ok) => setTimeout(ok, 1200)) // freine les essais à la chaîne
-        return html(consentPage({ appName: r.client.name, redirectHost: back.host, query: form.q ?? "", error: "Mot de passe incorrect." }), 401)
+        return html(consentPage({ appName: r.client.name, redirectHost: back.host, query: form.q ?? "", error: "Mot de passe incorrect." }), 401, q.redirect_uri)
     }
     back.searchParams.set("code", issueCode(key, q, resourceOf(publicOrigin(req))))
     return seeOther(back.href)
