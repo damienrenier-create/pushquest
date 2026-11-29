@@ -6,7 +6,7 @@
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
 
-export function playerConsentPage(o: { appName: string; redirectHost: string; query: string; identifier?: string; error?: string }): string {
+export function playerConsentPage(o: { appName: string; redirectHost: string; query: string; identifier?: string; error?: string; sessionNickname?: string }): string {
     return `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connecteur PushQuest</title>
@@ -37,13 +37,23 @@ export function playerConsentPage(o: { appName: string; redirectHost: string; qu
     <li><strong>encoder des séries</strong> pour toi (et annuler celles qu'elle vient d'encoder).</li>
   </ul>
   ${o.error ? `<p class="err" role="alert">${esc(o.error)}</p>` : ""}
+  ${o.sessionNickname ? `<form method="post" action="/api/mcp/joueur/oauth/decide">
+    <input type="hidden" name="q" value="${esc(o.query)}">
+    <input type="hidden" name="via" value="session">
+    <p>Tu es connecté à PushQuest en tant que <strong>${esc(o.sessionNickname)}</strong>.</p>
+    <div class="row">
+      <button type="submit" name="decision" value="deny">Refuser</button>
+      <button type="submit" name="decision" value="allow" class="go">Autoriser</button>
+    </div>
+  </form>
+  <p class="hint" style="margin-top:20px">Pas toi ? Connecte-toi plutôt avec ton pseudo et ton code :</p>` : ""}
   <form method="post" action="/api/mcp/joueur/oauth/decide">
     <input type="hidden" name="q" value="${esc(o.query)}">
     <label for="id">Pseudo ou e-mail</label>
     <input id="id" name="identifier" autocomplete="username" autocapitalize="none" value="${esc(o.identifier ?? "")}" ${o.identifier ? "" : "autofocus"}>
     <label for="code">Code PushQuest</label>
     <input id="code" name="code" type="password" autocomplete="current-password" ${o.identifier ? "autofocus" : ""}>
-    <p class="hint">Le code choisi à l'inscription. Oublié ? Demande-le à Sartay.</p>
+    <p class="hint">Le code choisi à l'inscription. Oublié ? Ouvre d'abord pushquest.vercel.app dans ce navigateur et connecte-toi au jeu, puis recommence : tu n'auras plus qu'à toucher « Autoriser ».</p>
     <div class="row">
       <button type="submit" name="decision" value="deny">Refuser</button>
       <button type="submit" name="decision" value="allow" class="go">Autoriser</button>

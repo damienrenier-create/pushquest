@@ -5,6 +5,8 @@
 // celle du créateur (/api/mcp) : clé différente, page différente, un jeton de l'un ne vaut rien chez l'autre.
 
 import prisma from "@/lib/prisma"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
 import { dispatch, json, publicOrigin } from "../server"
 import { derivePlayerKey, codeFingerprint, playerFromAuthorization } from "./oauth"
 import { playerTools, type PlayerRow } from "./tools"
@@ -62,3 +64,19 @@ export const playerServerMetadata = (origin: string) => ({
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
 })
+
+/**
+ * Le joueur connecté au jeu dans CE navigateur (cookie de session PushQuest), s'il peut utiliser le connecteur.
+ * Même confiance que le jeu lui-même : qui a la session joue déjà sous ce compte. Sert quand le code est oublié.
+ */
+export async function sessionPlayer(): Promise<{ id: string; nickname: string; password: string } | null> {
+    try {
+        const s = (await getServerSession(authOptions)) as any
+        const id = s?.user?.id
+        if (!id || s.user.expired) return null
+        const u = await (prisma as any).user.findUnique({ where: { id }, select: { id: true, nickname: true, password: true, isGuest: true, isSystem: true, isTester: true } })
+        return u && !playerBlocked(u) ? { id: u.id, nickname: String(u.nickname).trim(), password: String(u.password ?? "") } : null
+    } catch {
+        return null
+    }
+}
