@@ -15,14 +15,18 @@ export type ToolLike = { name: string; title?: string; description: string; inpu
 type RpcError = Error & { code?: number }
 const rpcError = (code: number, message: string): RpcError => Object.assign(new Error(message), { code })
 
-export async function rpc(msg: { method: string; params?: Record<string, any> }, tools: ToolLike[], origin: string): Promise<unknown> {
+/** Ce que le serveur dit de lui à l'ouverture (créateur par défaut ; le connecteur des joueurs a le sien). */
+export type ServerInfo = { name: string; title: string; instructions: string }
+const CREATOR_INFO: ServerInfo = { name: "pushquest", title: "PushQuest", instructions: SERVER_INSTRUCTIONS }
+
+export async function rpc(msg: { method: string; params?: Record<string, any> }, tools: ToolLike[], origin: string, info: ServerInfo = CREATOR_INFO): Promise<unknown> {
     const { method, params = {} } = msg
     if (method === "initialize") {
         return {
             protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
             capabilities: { tools: {} },
-            serverInfo: { name: "pushquest", title: "PushQuest", version: "1.0.0", websiteUrl: origin },
-            instructions: SERVER_INSTRUCTIONS,
+            serverInfo: { name: info.name, title: info.title, version: "1.0.0", websiteUrl: origin },
+            instructions: info.instructions,
         }
     }
     if (method === "ping") return {}
@@ -66,13 +70,18 @@ export async function handleMcp(req: Request, tools: ToolLike[], key: Buffer | n
     if (!accessAllowed(key, req.headers.get("authorization"), resourceOf(origin))) {
         return json({ error: "invalid_token" }, 401, { "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp"` })
     }
+    return dispatch(req, tools, origin)
+}
+
+/** Après le contrôle du jeton : POST seulement, puis un message JSON-RPC (ou un lot). */
+export async function dispatch(req: Request, tools: ToolLike[], origin: string, info: ServerInfo = CREATOR_INFO): Promise<Response> {
     if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } })
     let body: unknown
     try { body = await req.json() } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400) }
     const one = async (m: any) => {
         if (!m || typeof m !== "object" || m.jsonrpc !== "2.0" || typeof m.method !== "string") return { jsonrpc: "2.0", id: m?.id ?? null, error: { code: -32600, message: "Invalid Request" } }
         if (m.id === undefined || m.id === null) return null // notification : pas de réponse
-        return rpc(m, tools, origin).then(
+        return rpc(m, tools, origin, info).then(
             (result) => ({ jsonrpc: "2.0", id: m.id, result }),
             (e: RpcError) => ({ jsonrpc: "2.0", id: m.id, error: { code: e.code ?? -32603, message: e.message } }),
         )
