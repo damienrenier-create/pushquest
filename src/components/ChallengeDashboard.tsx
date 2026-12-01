@@ -8,6 +8,7 @@ import { HelpCircle } from "lucide-react"
 import RewardDetailSheet from "./RewardDetailSheet"
 import WorkoutEntry from "./dashboard/WorkoutEntry"
 import GiftRepsCard from "./dashboard/GiftRepsCard"
+import AdventCalendar from "./dashboard/AdventCalendar"
 import StatCards from "./dashboard/StatCards"
 import SocialFeed from "./dashboard/SocialFeed"
 import TrophySection from "./dashboard/TrophySection"
@@ -779,6 +780,9 @@ export default function ChallengeDashboard() {
                     session={session}
                     currentUserStats={data.leaderboard.find(u => (u as any).id === (session?.user as any)?.id)}
                 />
+
+                {/* Calendrier de l'Avent (décembre 2026) : se masque tout seul hors décembre. */}
+                <AdventCalendar currentUserId={myId} />
 
                 <div className="flex bg-white rounded-2xl p-1 shadow-sm border border-gray-100 overflow-x-auto no-scrollbar">
                     <button onClick={() => setActiveTab('saisie')} className={`flex-1 min-w-[80px] py-3 text-[10px] sm:text-xs font-black uppercase tracking-wider rounded-xl transition-all ${activeTab === 'saisie' ? 'bg-blue-600 text-white shadow-md' : 'text-gray-500 hover:bg-gray-50'}`}>Saisie</button>

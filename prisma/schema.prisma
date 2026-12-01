@@ -40,6 +40,7 @@ model User {
   medicalCertificates MedicalCertificate[]
   xpAdjustments XpAdjustment[]
   specialWorkoutEntries SpecialWorkoutEntry[]
+  adventChecks          AdventCheck[]
   betsCreated            Bet[]            @relation("BetsCreated")
   betsTargeted           Bet[]            @relation("BetsTargeted")
   betEntries             BetEntry[]
@@ -726,6 +727,19 @@ model SpecialWorkoutEntry {
 
   @@unique([userId, workoutId])
   @@index([workoutId, totalScore])
+}
+
+// Calendrier de l'Avent (décembre 2026, page d'accueil) : « j'ai participé au défi du jour ».
+//   Une ligne par joueur et par jour ; les défis eux-mêmes sont dans src/lib/advent/calendar.ts.
+model AdventCheck {
+  id        String   @id @default(cuid())
+  date      String   // YYYY-MM-DD, jour du défi (heure de Paris)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, date])
+  @@index([date])
 }
 
 // ─── SYSTÈME DE PARIS ────────────────────────────────────────────────────────────────────

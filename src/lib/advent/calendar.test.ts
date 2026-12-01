@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest"
+import {
+    ADVENT_CHALLENGES, ADVENT_DAY_COUNT, ADVENT_STREAK_CAP, ADVENT_XP_BY_LEVEL, ADVENT_XP_REASON_PREFIX,
+    adventCanCheck, adventDate, adventDayOf, adventDayState, adventDeadline, adventStreakBonus, adventStreakNow,
+    adventVisible, adventXpAdjustments, adventXpPlan, daysBetween,
+} from "./calendar"
+
+const D = (n: number) => adventDate(n)
+
+describe("Calendrier de l'Avent : dates", () => {
+    it("jours et dates", () => {
+        expect(D(1)).toBe("2026-12-01")
+        expect(D(24)).toBe("2026-12-24")
+        expect(adventDayOf("2026-12-05")).toBe(5)
+        expect(adventDayOf("2026-12-25")).toBeNull()
+        expect(adventDayOf("2025-12-05")).toBeNull()
+        expect(adventDayOf("2026-11-30")).toBeNull()
+        expect(daysBetween("2026-11-30", "2026-12-01")).toBe(1)
+        expect(daysBetween("2026-12-31", "2027-01-01")).toBe(1)
+    })
+
+    it("visible du 1er au 31 décembre seulement", () => {
+        expect(adventVisible("2026-11-30")).toBe(false)
+        expect(adventVisible("2026-12-01")).toBe(true)
+        expect(adventVisible("2026-12-31")).toBe(true)
+        expect(adventVisible("2027-01-01")).toBe(false)
+    })
+
+    it("un jour s'ouvre à sa date, se coche encore 3 jours, puis se ferme", () => {
+        expect(adventDayState(2, "2026-12-01")).toBe("locked")
+        expect(adventDayState(2, "2026-12-02")).toBe("open")
+        expect(adventDayState(2, "2026-12-05")).toBe("open")
+        expect(adventDayState(2, "2026-12-06")).toBe("closed")
+        expect(adventDeadline(2)).toBe("2026-12-05")
+        expect(adventDeadline(24)).toBe("2026-12-27")
+    })
+
+    it("on ne coche qu'un jour ouvert dont le défi est écrit", () => {
+        expect(adventCanCheck(1, "2026-12-01")).toBe(true)
+        expect(adventCanCheck(2, "2026-12-01")).toBe(false) // pas encore arrivé
+        expect(adventCanCheck(1, "2026-12-05")).toBe(false) // trop tard
+        expect(adventCanCheck(0, "2026-12-01")).toBe(false)
+        expect(adventCanCheck(1.5, "2026-12-01")).toBe(false)
+        const unwritten = Array.from({ length: ADVENT_DAY_COUNT }, (_, i) => i + 1).find((d) => !ADVENT_CHALLENGES[d])
+        if (unwritten) expect(adventCanCheck(unwritten, D(unwritten))).toBe(false)
+    })
+})
+
+describe("Calendrier de l'Avent : les défis donnés par Sartay", () => {
+    it("les 5 premiers jours sont écrits, avec une difficulté", () => {
+        for (let d = 1; d <= 5; d++) {
+            const c = ADVENT_CHALLENGES[d]
+            expect(c, `jour ${d}`).toBeTruthy()
+            expect([1, 2, 3]).toContain(c!.level)
+        }
+        expect(ADVENT_CHALLENGES[1]!.title).toContain("pompes")
+        expect(ADVENT_CHALLENGES[2]!.title).toContain("gainage")
+        expect(ADVENT_CHALLENGES[3]!.title).toContain("squats")
+        expect(ADVENT_CHALLENGES[4]!.title).toContain("insolite")
+        expect(ADVENT_CHALLENGES[5]!.title).toContain("30 reps")
+    })
+})
+
+describe("Calendrier de l'Avent : XP", () => {
+    it("bonus de série : +20 par défi déjà fait juste avant, plafonné", () => {
+        expect(adventStreakBonus(1)).toBe(0)
+        expect(adventStreakBonus(2)).toBe(20)
+        expect(adventStreakBonus(5)).toBe(80)
+        expect(adventStreakBonus(11)).toBe(ADVENT_STREAK_CAP)
+        expect(adventStreakBonus(24)).toBe(ADVENT_STREAK_CAP)
+    })
+
+    it("chaque jour coché rapporte sa difficulté + la série", () => {
+        const plan = adventXpPlan([D(1), D(2), D(3)])
+        expect(plan.map((l) => [l.day, l.streak, l.total])).toEqual([
+            [1, 1, ADVENT_XP_BY_LEVEL[ADVENT_CHALLENGES[1]!.level]],
+            [2, 2, ADVENT_XP_BY_LEVEL[ADVENT_CHALLENGES[2]!.level] + 20],
+            [3, 3, ADVENT_XP_BY_LEVEL[ADVENT_CHALLENGES[3]!.level] + 40],
+        ])
+    })
+
+    it("un trou remet la série à zéro ; le combler après coup la rallonge", () => {
+        const holed = adventXpPlan([D(1), D(3)])
+        expect(holed.find((l) => l.day === 3)!.streak).toBe(1)
+        const filled = adventXpPlan([D(1), D(3), D(2)])
+        expect(filled.find((l) => l.day === 3)!.streak).toBe(3)
+    })
+
+    it("dates hors calendrier, doublons et jours sans défi ne rapportent rien", () => {
+        const plan = adventXpPlan([D(1), D(1), "2026-11-30", "2026-12-25", "n'importe quoi"])
+        expect(plan).toHaveLength(1)
+        expect(adventXpPlan([])).toEqual([])
+    })
+
+    it("lignes XpAdjustment : une par jour coché, datée du jour du défi", () => {
+        const adj = adventXpAdjustments([D(2), D(1)])
+        expect(adj).toEqual([
+            { amount: adventXpPlan([D(1)])[0].total, reason: ADVENT_XP_REASON_PREFIX + D(1), date: D(1) },
+            { amount: adventXpPlan([D(1), D(2)])[1].total, reason: ADVENT_XP_REASON_PREFIX + D(2), date: D(2) },
+        ])
+    })
+})
+
+describe("Calendrier de l'Avent : série en cours", () => {
+    it("la série d'hier tient tant qu'aujourd'hui n'est pas coché", () => {
+        expect(adventStreakNow([D(1), D(2)], D(3))).toEqual({ streak: 2, todayDone: false })
+        expect(adventStreakNow([D(1), D(2), D(3)], D(3))).toEqual({ streak: 3, todayDone: true })
+    })
+
+    it("un jour manqué avant aujourd'hui casse la série", () => {
+        expect(adventStreakNow([D(1)], D(3))).toEqual({ streak: 0, todayDone: false })
+        expect(adventStreakNow([D(1), D(3)], D(3))).toEqual({ streak: 1, todayDone: true })
+    })
+
+    it("avant le 1er décembre : rien", () => {
+        expect(adventStreakNow([], "2026-11-30")).toEqual({ streak: 0, todayDone: false })
+    })
+})

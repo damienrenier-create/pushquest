@@ -1,0 +1,165 @@
+/**
+ * Calendrier de l'Avent de Pompes entre potes (décembre 2026, page d'accueil).
+ *
+ * Un défi par jour du 1er au 24 décembre. Chaque joueur coche « j'ai participé » ; tout le monde voit qui l'a fait.
+ * Les défis sont ceux que Sartay a donnés le 01/12/2026. Un jour sans défi écrit reste « à venir » : personne ne peut
+ * le cocher, et il ne casse la série de personne (il est transparent).
+ *   ⚠️ N'ajoute pas après coup le défi d'un jour déjà passé : ce jour deviendrait un trou dans la série de tout le monde.
+ *
+ * XP (Sartay : « faire gagner des XP en fonction de la difficulté des défis et des streaks ») :
+ *   - le défi rapporte selon sa difficulté (ADVENT_XP_BY_LEVEL) ;
+ *   - la série (défis cochés d'affilée) ajoute ADVENT_STREAK_STEP par défi déjà fait juste avant, plafonné.
+ *   Versé en XpAdjustment, une ligne par jour coché (raison ADVENT_XP_REASON_PREFIX + date, date = jour du défi),
+ *   recalculé en entier à chaque coche ou décoche (une coche tardive rallonge la série des jours suivants).
+ *
+ * Module PUR (aucun accès base) : testé dans calendar.test.ts.
+ */
+
+export const ADVENT_YEAR = 2026
+export const ADVENT_DAY_COUNT = 24
+/** Comme l'encodage des reps (getAllowedEncodingDates) : le jour même et les 3 jours suivants. */
+export const ADVENT_LATE_DAYS = 3
+/** Le calendrier reste affiché (consultation) jusqu'à la fin de décembre. */
+export const ADVENT_LAST_VISIBLE = `${ADVENT_YEAR}-12-31`
+
+export type AdventLevel = 1 | 2 | 3
+export const ADVENT_XP_BY_LEVEL: Record<AdventLevel, number> = { 1: 100, 2: 200, 3: 300 }
+export const ADVENT_LEVEL_LABEL: Record<AdventLevel, string> = { 1: "Facile", 2: "Moyen", 3: "Costaud" }
+export const ADVENT_STREAK_STEP = 20
+export const ADVENT_STREAK_CAP = 200
+export const ADVENT_XP_REASON_PREFIX = `ADVENT_${ADVENT_YEAR}:`
+
+export type AdventChallenge = {
+    emoji: string
+    title: string
+    level: AdventLevel
+    text?: string
+    ideas?: string[]
+}
+
+export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
+    1: {
+        emoji: "💪", title: "5 × 10 pompes originales", level: 2,
+        text: "Cinq séries de 10 pompes, une variante différente à chaque série.",
+        ideas: ["clapées", "diamant", "archer", "Mike Tyson", "inclinées", "…"],
+    },
+    2: {
+        emoji: "⏱️", title: "5 × 60 s de gainage original", level: 2,
+        text: "Cinq gainages d'une minute, chacun dans une position différente.",
+        ideas: ["côté droit", "côté gauche", "dorsal", "1 bras gauche + 1 jambe droite", "1 bras droit + 1 jambe gauche"],
+    },
+    3: {
+        emoji: "🦵", title: "5 × 10 squats originaux", level: 1,
+        text: "Cinq séries de 10 squats, une variante différente à chaque série.",
+    },
+    4: { emoji: "🎥", title: "Se filmer dans un endroit insolite", level: 1 },
+    5: { emoji: "🤝", title: "Se faire accompagner par quelqu'un pour au moins 30 reps", level: 2 },
+}
+
+// ─── Dates (chaînes YYYY-MM-DD, calcul en UTC pour ne dépendre d'aucun fuseau) ───
+
+const dayIndex = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number)
+    return Math.round(Date.UTC(y, m - 1, d) / 86_400_000)
+}
+
+/** Nombre de jours de `fromISO` à `toISO` (positif si toISO est après). */
+export function daysBetween(fromISO: string, toISO: string): number {
+    return dayIndex(toISO) - dayIndex(fromISO)
+}
+
+export function adventDate(day: number): string {
+    return `${ADVENT_YEAR}-12-${String(day).padStart(2, "0")}`
+}
+
+/** Le numéro du jour (1-24) d'une date du calendrier, sinon null. */
+export function adventDayOf(dateISO: string): number | null {
+    const m = /^(\d{4})-12-(\d{2})$/.exec(dateISO)
+    if (!m || Number(m[1]) !== ADVENT_YEAR) return null
+    const day = Number(m[2])
+    return day >= 1 && day <= ADVENT_DAY_COUNT ? day : null
+}
+
+/** Affiché sur la page d'accueil du 1er au 31 décembre. */
+export function adventVisible(todayISO: string): boolean {
+    return daysBetween(adventDate(1), todayISO) >= 0 && daysBetween(todayISO, ADVENT_LAST_VISIBLE) >= 0
+}
+
+/** locked = pas encore arrivé (défi caché) ; open = on peut encore cocher ; closed = consultation seulement. */
+export type AdventDayState = "locked" | "open" | "closed"
+
+export function adventDayState(day: number, todayISO: string): AdventDayState {
+    const late = daysBetween(adventDate(day), todayISO)
+    if (late < 0) return "locked"
+    return late <= ADVENT_LATE_DAYS ? "open" : "closed"
+}
+
+/** Peut-on cocher (ou décocher) ce jour aujourd'hui ? Il faut qu'il soit ouvert ET que son défi soit écrit. */
+export function adventCanCheck(day: number, todayISO: string): boolean {
+    return Number.isInteger(day) && day >= 1 && day <= ADVENT_DAY_COUNT
+        && adventDayState(day, todayISO) === "open" && !!ADVENT_CHALLENGES[day]
+}
+
+/** Dernier jour à pouvoir être coché pour ce défi (ex. « jusqu'au 4 décembre »). */
+export function adventDeadline(day: number): string {
+    const d = new Date(Date.UTC(ADVENT_YEAR, 11, day + ADVENT_LATE_DAYS))
+    return d.toISOString().slice(0, 10)
+}
+
+// ─── XP ───
+
+export function adventStreakBonus(streak: number): number {
+    return Math.min(Math.max(0, streak - 1) * ADVENT_STREAK_STEP, ADVENT_STREAK_CAP)
+}
+
+export type AdventXpLine = { day: number; date: string; base: number; streak: number; bonus: number; total: number }
+
+/**
+ * Toute l'XP de l'Avent d'un joueur, à partir des dates qu'il a cochées.
+ * La série compte les défis ÉCRITS d'affilée (un jour sans défi est transparent) ; une date hors calendrier
+ * ou sans défi ne rapporte rien.
+ */
+export function adventXpPlan(checkedDates: Iterable<string>): AdventXpLine[] {
+    const checked = new Set<number>()
+    for (const iso of checkedDates) {
+        const day = adventDayOf(iso)
+        if (day && ADVENT_CHALLENGES[day]) checked.add(day)
+    }
+    const lines: AdventXpLine[] = []
+    let streak = 0
+    for (let day = 1; day <= ADVENT_DAY_COUNT; day++) {
+        const c = ADVENT_CHALLENGES[day]
+        if (!c) continue
+        if (!checked.has(day)) { streak = 0; continue }
+        streak++
+        const base = ADVENT_XP_BY_LEVEL[c.level]
+        const bonus = adventStreakBonus(streak)
+        lines.push({ day, date: adventDate(day), base, streak, bonus, total: base + bonus })
+    }
+    return lines
+}
+
+/** Les lignes XpAdjustment à avoir pour ce joueur (remplacent toutes ses lignes ADVENT_XP_REASON_PREFIX). */
+export function adventXpAdjustments(checkedDates: Iterable<string>): { amount: number; reason: string; date: string }[] {
+    return adventXpPlan(checkedDates).map((l) => ({ amount: l.total, reason: ADVENT_XP_REASON_PREFIX + l.date, date: l.date }))
+}
+
+/**
+ * La série « en cours » vue aujourd'hui, et ce que rapporterait le défi du jour s'il est coché maintenant.
+ * La série est vivante si le dernier défi écrit avant aujourd'hui est coché (ou si aujourd'hui l'est déjà).
+ */
+export function adventStreakNow(checkedDates: Iterable<string>, todayISO: string): { streak: number; todayDone: boolean } {
+    const checked = new Set<number>()
+    for (const iso of checkedDates) { const d = adventDayOf(iso); if (d) checked.add(d) }
+    const today = adventDayOf(todayISO)
+    const last = today ?? (daysBetween(adventDate(ADVENT_DAY_COUNT), todayISO) > 0 ? ADVENT_DAY_COUNT : 0)
+    let streak = 0
+    let todayDone = false
+    for (let day = last; day >= 1; day--) {
+        if (!ADVENT_CHALLENGES[day]) continue
+        if (checked.has(day)) { streak++; if (day === today) todayDone = true; continue }
+        if (day === today) continue // pas encore coché aujourd'hui : la série d'hier tient toujours
+        break
+    }
+    return { streak, todayDone }
+}
