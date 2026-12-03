@@ -2,7 +2,7 @@
  * Calendrier de l'Avent de Pompes entre potes (décembre 2026, page d'accueil).
  *
  * Un défi par jour du 1er au 24 décembre. Chaque joueur coche « j'ai participé » ; tout le monde voit qui l'a fait.
- * Les défis sont ceux que Sartay a donnés le 01/12/2026. Un jour sans défi écrit reste « à venir » : personne ne peut
+ * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12). Un jour sans défi écrit reste « à venir » : personne ne peut
  * le cocher, et il ne casse la série de personne (il est transparent).
  *   ⚠️ N'ajoute pas après coup le défi d'un jour déjà passé : ce jour deviendrait un trou dans la série de tout le monde.
  *
@@ -29,12 +29,19 @@ export const ADVENT_STREAK_STEP = 20
 export const ADVENT_STREAK_CAP = 200
 export const ADVENT_XP_REASON_PREFIX = `ADVENT_${ADVENT_YEAR}:`
 
+/** Séries proposées à l'encodage quand le joueur valide le défi (mêmes clés que planSets du connecteur des joueurs). */
+export type AdventReps = { squats?: number[]; pushups?: number[]; pullups?: number[]; plank_seconds?: number[] }
+
 export type AdventChallenge = {
     emoji: string
     title: string
     level: AdventLevel
     text?: string
     ideas?: string[]
+    /** La chanson du défi, affichée telle quelle (« AC/DC · Thunderstruck »). */
+    song?: string
+    /** Si présent : après la coche, le Dieu Spaghetti propose d'encoder ces séries le jour du défi (une seule fois). */
+    reps?: AdventReps
 }
 
 export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
@@ -50,10 +57,32 @@ export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
     },
     3: {
         emoji: "🦵", title: "5 × 10 squats originaux", level: 1,
-        text: "Cinq séries de 10 squats, une variante différente à chaque série.",
-    },
+        text: "Cinq séries de 10 squats, une variante différente à chaque série.",    },
     4: { emoji: "🎥", title: "Se filmer dans un endroit insolite", level: 1 },
     5: { emoji: "🤝", title: "Se faire accompagner par quelqu'un pour au moins 30 reps", level: 2 },
+    // Sartay, 03/12/2026 : « si le joueur valide le défi alors le dieu spaghetti doit demander si le joueur veut que ça
+    //   compte pour ses reps. si le joueur dit oui, alors ça encode 4 x 60 squats et 3 x10 pompes. »
+    6: {
+        emoji: "⚡", title: "Thunderstruck en chaise", level: 3, song: "AC/DC · Thunderstruck",
+        text: "Toute la chanson en position de la chaise, avec le moins de pauses possible.",
+        ideas: ["« thunder » → 1 burpee", "« thunderstruck » → 1 burpee"],
+        reps: { squats: [60, 60, 60, 60], pushups: [10, 10, 10] },
+    },
+    7: {
+        emoji: "🪩", title: "One More Time", level: 3, song: "Daft Punk · One More Time",
+        text: "Toute la chanson : on bouge à chaque mot-clé.",
+        ideas: ["« one more time » → 1 burpee", "« celebrate » → 1 squat sauté"],
+    },
+    8: {
+        emoji: "💃", title: "Femme Like U", level: 2, song: "K-Maro · Femme Like U",
+        text: "Toute la chanson : on bouge à chaque mot-clé.",
+        ideas: ["« baby » → 1 pompe", "« donne-moi » → 1 squat"],
+    },
+    9: {
+        emoji: "🎸", title: "Roxanne", level: 2, song: "The Police · Roxanne",
+        text: "Toute la chanson : on bouge à chaque « Roxanne ».",
+        ideas: ["« Roxanne » → 1 traction", "ou 3 squats"],
+    },
 }
 
 // ─── Dates (chaînes YYYY-MM-DD, calcul en UTC pour ne dépendre d'aucun fuseau) ───
@@ -98,6 +127,30 @@ export function adventDayState(day: number, todayISO: string): AdventDayState {
 export function adventCanCheck(day: number, todayISO: string): boolean {
     return Number.isInteger(day) && day >= 1 && day <= ADVENT_DAY_COUNT
         && adventDayState(day, todayISO) === "open" && !!ADVENT_CHALLENGES[day]
+}
+
+// ─── Reps proposées (défi du 6 décembre) ───
+
+const REPS_LABELS: [keyof AdventReps, string][] = [["squats", "squats"], ["pushups", "pompes"], ["pullups", "tractions"], ["plank_seconds", "s de gainage"]]
+
+/** « 4 × 60 squats et 3 × 10 pompes » (séries identiques regroupées, sinon « 20 + 15 squats »). */
+export function adventRepsSummary(r: AdventReps): string {
+    const parts = REPS_LABELS.flatMap(([k, label]) => {
+        const v = r[k]
+        if (!v?.length) return []
+        return [v.every((x) => x === v[0]) ? `${v.length} × ${v[0]} ${label}` : `${v.join(" + ")} ${label}`]
+    })
+    return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`
+}
+
+/** Peut-on encore encoder les reps de ce défi ? Défi qui en propose, coché, pas déjà encodé, fenêtre ouverte. */
+export function adventCanEncode(day: number, todayISO: string, checked: boolean, repsEncoded: boolean): boolean {
+    return !!ADVENT_CHALLENGES[day]?.reps && checked && !repsEncoded && adventCanCheck(day, todayISO)
+}
+
+/** Décocher n'est plus possible une fois les reps encodées (sinon on pourrait recocher et les encoder deux fois). */
+export function adventCanUncheck(day: number, todayISO: string, repsEncoded: boolean): boolean {
+    return adventCanCheck(day, todayISO) && !repsEncoded
 }
 
 /** Dernier jour à pouvoir être coché pour ce défi (ex. « jusqu'au 4 décembre »). */

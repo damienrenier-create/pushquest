@@ -8,7 +8,7 @@ import { HelpCircle } from "lucide-react"
 import RewardDetailSheet from "./RewardDetailSheet"
 import WorkoutEntry from "./dashboard/WorkoutEntry"
 import GiftRepsCard from "./dashboard/GiftRepsCard"
-import AdventCalendar from "./dashboard/AdventCalendar"
+import AdventCalendar, { type AdventEncodedSets } from "./dashboard/AdventCalendar"
 import StatCards from "./dashboard/StatCards"
 import SocialFeed from "./dashboard/SocialFeed"
 import TrophySection from "./dashboard/TrophySection"
@@ -445,6 +445,25 @@ export default function ChallengeDashboard() {
 
 
 
+    // Reps du calendrier de l'Avent AJOUTÉES en base (défi du 6 décembre) : on les reprend. Si le joueur a des séries
+    //   tapées et pas enregistrées sur ce jour-là, on les ajoute à ses cases : sinon son prochain « Enregistrer », qui
+    //   remplace toute la journée, effacerait les reps de l'Avent.
+    const onAdventReps = useCallback((date: string, added: AdventEncodedSets) => {
+        if (date === selectedDate && serverRef.current.date === date && draftRef.current.sets !== serverRef.current.sets) {
+            const merge = (a: (number | "")[], b?: number[]) => {
+                const all = [...a.filter((x) => x !== ""), ...(b ?? [])]
+                return all.length ? all : [""] as (number | "")[]
+            }
+            setLocalSets((prev) => ({
+                pushups: merge(prev.pushups, added.pushups),
+                pullups: merge(prev.pullups, added.pullups),
+                squats: merge(prev.squats, added.squats),
+                planks: merge(prev.planks, added.plank_seconds),
+            }))
+        }
+        fetchData(selectedDate)
+    }, [selectedDate, fetchData])
+
     const handleDateChange = (date: string) => {
         setLoading(true)
         setSelectedDate(date) // Crucial: update local state immediately
@@ -782,7 +801,7 @@ export default function ChallengeDashboard() {
                 />
 
                 {/* Calendrier de l'Avent (décembre 2026) : se masque tout seul hors décembre. */}
-                <AdventCalendar currentUserId={myId} />
+                <AdventCalendar currentUserId={myId} onRepsEncoded={onAdventReps} />
 
                 <div className="flex bg-white rounded-2xl p-1 shadow-sm border border-gray-100 overflow-x-auto no-scrollbar">
                     <button onClick={() => setActiveTab('saisie')} className={`flex-1 min-w-[80px] py-3 text-[10px] sm:text-xs font-black uppercase tracking-wider rounded-xl transition-all ${activeTab === 'saisie' ? 'bg-blue-600 text-white shadow-md' : 'text-gray-500 hover:bg-gray-50'}`}>Saisie</button>

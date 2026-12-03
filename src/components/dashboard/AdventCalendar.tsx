@@ -7,29 +7,45 @@ import { useCallback, useEffect, useRef, useState } from "react"
  * Un défi par jour ; le joueur coche « j'ai participé », tout le monde voit qui l'a fait. XP selon la difficulté
  * + la série (voir src/lib/advent/calendar.ts). Se masque tout seul hors décembre.
  * Charge UNE fois (pas à chaque retour sur l'appli), sauf si le jour a changé entre-temps.
+ * Défi qui propose des reps (6 décembre) : après la coche, le Dieu Spaghetti demande s'il doit les encoder.
  */
 
+export type AdventEncodedSets = { squats?: number[]; pushups?: number[]; pullups?: number[]; plank_seconds?: number[] }
 type Participant = { id: string; nickname: string }
-type Challenge = { emoji: string; title: string; text?: string; ideas?: string[]; level: 1 | 2 | 3; xp: number; levelLabel: string }
+type Challenge = {
+    emoji: string; title: string; text?: string; ideas?: string[]; song?: string
+    level: 1 | 2 | 3; xp: number; levelLabel: string; repsSummary: string | null
+}
 type LockedDay = { day: number; date: string; state: "locked" }
 type OpenDay = {
     day: number; date: string; state: "open" | "closed"
-    challenge: Challenge | null; canCheck: boolean; deadline: string; mine: boolean; myXp: number
+    challenge: Challenge | null; canCheck: boolean; canUncheck: boolean; canEncode: boolean; repsEncoded: boolean
+    deadline: string; mine: boolean; myXp: number
     participants: Participant[]
 }
 type Day = LockedDay | OpenDay
 type Advent =
     | { visible: false }
-    | { visible: true; todayISO: string; todayDay: number | null; streak: number; todayDone: boolean; nextXp: number | null; totalXp: number; streakStep: number; streakCap: number; days: Day[] }
+    | {
+        visible: true; todayISO: string; todayDay: number | null; streak: number; todayDone: boolean; nextXp: number | null
+        totalXp: number; streakStep: number; streakCap: number; days: Day[]
+        encoded?: { day: number; date: string; summary: string; sets: AdventEncodedSets }
+    }
 
 const parisToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date())
 const isOpen = (d: Day): d is OpenDay => d.state !== "locked"
 
-export default function AdventCalendar({ currentUserId }: { currentUserId?: string }) {
+export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
+    currentUserId?: string
+    /** Les reps viennent d'être AJOUTÉES en base ce jour-là : le tableau de bord doit les reprendre. */
+    onRepsEncoded?: (date: string, sets: AdventEncodedSets) => void
+}) {
     const [advent, setAdvent] = useState<Advent | null>(null)
     const [selected, setSelected] = useState<number | null>(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [askReps, setAskReps] = useState<number | null>(null) // jour pour lequel le Dieu Spaghetti pose la question
+    const [notice, setNotice] = useState<string | null>(null)
     const stripRef = useRef<HTMLDivElement | null>(null)
     const loadedToday = useRef<string | null>(null)
 
@@ -65,23 +81,41 @@ export default function AdventCalendar({ currentUserId }: { currentUserId?: stri
         if (strip && door) strip.scrollLeft = door.offsetLeft - strip.clientWidth / 2 + door.clientWidth / 2
     }, [selected, advent])
 
-    const answer = async (day: number, participated: boolean) => {
+    const send = async (payload: Record<string, unknown>) => {
         setBusy(true)
         setError(null)
         try {
             const res = await fetch("/api/advent", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ day, participated }),
+                body: JSON.stringify(payload),
             })
             const a = await res.json().catch(() => null)
-            if (!res.ok) { setError(a?.message || "Ça n'a pas marché, réessaie."); return }
+            if (!res.ok) { setError(a?.message || "Ça n'a pas marché, réessaie."); return null }
             setAdvent(a)
+            return a as Extract<Advent, { visible: true }>
         } catch {
             setError("Pas de réseau : réessaie dans un instant.")
+            return null
         } finally {
             setBusy(false)
         }
+    }
+
+    const answer = async (day: number, participated: boolean) => {
+        setNotice(null)
+        const a = await send({ day, participated })
+        const d = a?.days.find((x) => x.day === day)
+        // Défi qui propose des reps : le Dieu Spaghetti pose la question juste après la coche.
+        setAskReps(participated && d && isOpen(d) && d.canEncode ? day : null)
+    }
+
+    const encode = async (day: number) => {
+        const a = await send({ day, encodeReps: true })
+        if (!a?.encoded) return
+        setAskReps(null)
+        setNotice(`🍝 C'est noté : ${a.encoded.summary} ajoutés à ton ${a.encoded.day} décembre.`)
+        onRepsEncoded?.(a.encoded.date, a.encoded.sets)
     }
 
     if (!advent?.visible) return null
@@ -113,7 +147,7 @@ export default function AdventCalendar({ currentUserId }: { currentUserId?: stri
                         <button
                             key={d.day}
                             data-day={d.day}
-                            onClick={() => { setSelected(d.day); setError(null) }}
+                            onClick={() => { setSelected(d.day); setError(null); setNotice(null) }}
                             aria-label={`${d.day} décembre${done ? " : participé" : ""}`}
                             aria-pressed={selected === d.day}
                             className={`relative shrink-0 w-10 h-11 rounded-xl border-2 font-black text-sm transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${look} ${selected === d.day ? "ring-2 ring-offset-1 ring-red-400 scale-105" : ""}`}
@@ -125,7 +159,20 @@ export default function AdventCalendar({ currentUserId }: { currentUserId?: stri
                 })}
             </div>
 
-            {current && <DayPanel day={current} advent={advent} busy={busy} currentUserId={currentUserId} onAnswer={answer} />}
+            {current && (
+                <DayPanel
+                    day={current}
+                    advent={advent}
+                    busy={busy}
+                    currentUserId={currentUserId}
+                    asking={askReps === current.day}
+                    onAnswer={answer}
+                    onEncode={encode}
+                    onAsk={(day) => { setAskReps(day); setNotice(null) }}
+                    onDecline={() => setAskReps(null)}
+                />
+            )}
+            {notice && <p className="text-xs font-black text-emerald-700">{notice}</p>}
             {error && <p className="text-xs font-bold text-red-600">{error}</p>}
 
             <p className="text-[10px] font-bold text-gray-400">
@@ -140,12 +187,16 @@ function lastOpenDay(days: Day[]): number | null {
     return open.length ? open[open.length - 1].day : null
 }
 
-function DayPanel({ day, advent, busy, currentUserId, onAnswer }: {
+function DayPanel({ day, advent, busy, currentUserId, asking, onAnswer, onEncode, onAsk, onDecline }: {
     day: Day
     advent: Extract<Advent, { visible: true }>
     busy: boolean
     currentUserId?: string
+    asking: boolean
     onAnswer: (day: number, participated: boolean) => void
+    onEncode: (day: number) => void
+    onAsk: (day: number) => void
+    onDecline: () => void
 }) {
     if (!isOpen(day)) {
         return <p className="bg-white/70 rounded-2xl p-4 text-sm font-bold text-gray-500">🔒 Case du {day.day} décembre : patience, elle s&apos;ouvre ce jour-là.</p>
@@ -167,17 +218,21 @@ function DayPanel({ day, advent, busy, currentUserId, onAnswer }: {
                 </span>
             </div>
             <h3 className="text-base font-black text-gray-900 leading-snug [text-wrap:balance]">{c.emoji} {c.title}</h3>
+            {c.song && <p className="text-xs font-black text-indigo-700">🎵 {c.song}</p>}
             {c.text && <p className="text-sm font-medium text-gray-600">{c.text}</p>}
             {c.ideas && c.ideas.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                     {c.ideas.map((i) => <span key={i} className="bg-red-50 text-red-700 px-2 py-0.5 rounded-full text-[11px] font-bold">{i}</span>)}
                 </div>
             )}
+            {c.repsSummary && !day.mine && day.canCheck && (
+                <p className="text-[11px] font-bold text-amber-700">🍝 Valide-le : le Dieu Spaghetti te proposera de compter {c.repsSummary} dans tes reps.</p>
+            )}
 
             {day.mine ? (
                 <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
                     <span className="text-sm font-black text-emerald-700">✅ Tu as participé · <span className="whitespace-nowrap">+{day.myXp} XP</span></span>
-                    {day.canCheck && (
+                    {day.canUncheck && (
                         <button disabled={busy} onClick={() => onAnswer(day.day, false)} className="text-[11px] font-bold text-gray-400 underline disabled:opacity-50">
                             Annuler
                         </button>
@@ -196,6 +251,39 @@ function DayPanel({ day, advent, busy, currentUserId, onAnswer }: {
             )}
             {day.canCheck && !day.mine && !isToday && (
                 <p className="text-[11px] font-bold text-gray-400">Encore possible jusqu&apos;au {day.deadline}.</p>
+            )}
+
+            {/* Le Dieu Spaghetti propose d'encoder les reps du défi (6 décembre). */}
+            {c.repsSummary && day.canEncode && (asking ? (
+                <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-3 space-y-2.5">
+                    <p className="text-sm font-bold text-amber-900">
+                        🍝 <span className="font-black">Le Dieu Spaghetti :</span> « Bien joué, mortel ! Veux-tu que ça compte dans tes reps ?
+                        Je t&apos;inscris {c.repsSummary} le {day.day} décembre. »
+                    </p>
+                    <div className="flex gap-2">
+                        <button
+                            disabled={busy}
+                            onClick={() => onEncode(day.day)}
+                            className="flex-1 h-11 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm disabled:opacity-60"
+                        >
+                            {busy ? "…" : "Oui, compte-les !"}
+                        </button>
+                        <button
+                            disabled={busy}
+                            onClick={onDecline}
+                            className="h-11 px-4 rounded-xl bg-white border-2 border-amber-200 text-amber-800 font-black text-sm disabled:opacity-60"
+                        >
+                            Non merci
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <button disabled={busy} onClick={() => onAsk(day.day)} className="text-[11px] font-black text-amber-700 underline disabled:opacity-50">
+                    🍝 Compter ce défi dans mes reps ({c.repsSummary})
+                </button>
+            ))}
+            {c.repsSummary && day.repsEncoded && (
+                <p className="text-[11px] font-black text-amber-700">🍝 Comptés dans tes reps : {c.repsSummary}.</p>
             )}
 
             <div className="space-y-1.5">

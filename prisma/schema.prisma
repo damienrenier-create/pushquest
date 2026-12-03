@@ -737,6 +737,9 @@ model AdventCheck {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+  // Défi qui propose des reps (6 décembre) : quand le joueur a accepté de les encoder. Une seule fois ; ensuite la
+  //   coche ne peut plus être retirée (sinon on pourrait recocher et encoder deux fois).
+  repsAt    DateTime?
 
   @@unique([userId, date])
   @@index([date])

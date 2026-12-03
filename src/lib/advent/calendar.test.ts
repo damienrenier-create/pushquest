@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
     ADVENT_CHALLENGES, ADVENT_DAY_COUNT, ADVENT_STREAK_CAP, ADVENT_XP_BY_LEVEL, ADVENT_XP_REASON_PREFIX,
-    adventCanCheck, adventDate, adventDayOf, adventDayState, adventDeadline, adventStreakBonus, adventStreakNow,
-    adventVisible, adventXpAdjustments, adventXpPlan, daysBetween,
+    adventCanCheck, adventCanEncode, adventCanUncheck, adventDate, adventDayOf, adventDayState, adventDeadline,
+    adventRepsSummary, adventStreakBonus, adventStreakNow, adventVisible, adventXpAdjustments, adventXpPlan, daysBetween,
 } from "./calendar"
+import { planSets } from "../mcp/player/plan"
 
 const D = (n: number) => adventDate(n)
 
@@ -58,6 +59,50 @@ describe("Calendrier de l'Avent : les défis donnés par Sartay", () => {
         expect(ADVENT_CHALLENGES[3]!.title).toContain("squats")
         expect(ADVENT_CHALLENGES[4]!.title).toContain("insolite")
         expect(ADVENT_CHALLENGES[5]!.title).toContain("30 reps")
+    })
+
+    it("les jours 6 à 9 (03/12) : chansons, mots-clés, difficulté", () => {
+        expect(ADVENT_CHALLENGES[6]!.song).toContain("Thunderstruck")
+        expect(ADVENT_CHALLENGES[6]!.ideas!.join(" ")).toContain("burpee")
+        expect(ADVENT_CHALLENGES[7]!.song).toContain("One More Time")
+        expect(ADVENT_CHALLENGES[7]!.ideas!.join(" ")).toMatch(/celebrate.*squat sauté/)
+        expect(ADVENT_CHALLENGES[8]!.ideas!.join(" ")).toMatch(/baby.*pompe.*donne-moi.*squat/)
+        expect(ADVENT_CHALLENGES[9]!.ideas!.join(" ")).toMatch(/Roxanne.*traction.*3 squats/)
+        for (let d = 6; d <= 9; d++) expect([1, 2, 3]).toContain(ADVENT_CHALLENGES[d]!.level)
+    })
+})
+
+describe("Calendrier de l'Avent : reps proposées par le Dieu Spaghetti", () => {
+    it("seul le 6 décembre propose des reps : 4 × 60 squats et 3 × 10 pompes", () => {
+        const withReps = Object.entries(ADVENT_CHALLENGES).filter(([, c]) => c?.reps).map(([d]) => Number(d))
+        expect(withReps).toEqual([6])
+        expect(ADVENT_CHALLENGES[6]!.reps).toEqual({ squats: [60, 60, 60, 60], pushups: [10, 10, 10] })
+        expect(adventRepsSummary(ADVENT_CHALLENGES[6]!.reps!)).toBe("4 × 60 squats et 3 × 10 pompes")
+    })
+
+    it("les séries proposées passent le contrôle du connecteur des joueurs (mêmes plafonds que l'app)", () => {
+        const plan = planSets(ADVENT_CHALLENGES[6]!.reps!)
+        expect(plan.ok).toBe(true)
+        if (plan.ok) {
+            expect(plan.sets.filter((s) => s.exercise === "SQUAT").reduce((a, s) => a + s.reps, 0)).toBe(240)
+            expect(plan.sets.filter((s) => s.exercise === "PUSHUP").reduce((a, s) => a + s.reps, 0)).toBe(30)
+        }
+    })
+
+    it("résumé : séries différentes et plusieurs exercices", () => {
+        expect(adventRepsSummary({ squats: [20, 15] })).toBe("20 + 15 squats")
+        expect(adventRepsSummary({ pushups: [10], pullups: [5, 5], plank_seconds: [60] })).toBe("1 × 10 pompes, 2 × 5 tractions et 1 × 60 s de gainage")
+    })
+
+    it("on encode une seule fois, défi coché, fenêtre ouverte ; ensuite on ne peut plus décocher", () => {
+        expect(adventCanEncode(6, D(6), true, false)).toBe(true)
+        expect(adventCanEncode(6, D(6), false, false)).toBe(false) // pas coché
+        expect(adventCanEncode(6, D(6), true, true)).toBe(false) // déjà encodé
+        expect(adventCanEncode(6, D(5), true, false)).toBe(false) // pas encore ouvert
+        expect(adventCanEncode(6, D(10), true, false)).toBe(false) // trop tard
+        expect(adventCanEncode(7, D(7), true, false)).toBe(false) // pas de reps proposées
+        expect(adventCanUncheck(6, D(6), false)).toBe(true)
+        expect(adventCanUncheck(6, D(6), true)).toBe(false)
     })
 })
 
