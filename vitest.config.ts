@@ -12,6 +12,6 @@ export default defineConfig({
     },
     test: {
         environment: "node",
-        include: ["src/lib/gamebook/yellow/**/*.test.ts", "src/lib/mcp/**/*.test.ts", "src/lib/advent/**/*.test.ts"], // + connecteur Claude (27/11/2026), calendrier de l'Avent (01/12/2026)
+        include: ["src/lib/gamebook/yellow/**/*.test.ts", "src/lib/mcp/**/*.test.ts", "src/lib/advent/**/*.test.ts", "src/lib/buyout/**/*.test.ts"], // + connecteur Claude (27/11/2026), calendrier de l'Avent (01/12/2026), prix du buy-out (04/12/2026)
     },
 })

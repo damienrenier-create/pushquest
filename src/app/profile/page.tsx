@@ -16,6 +16,8 @@ export default function ProfilePage() {
     const [copiedRef, setCopiedRef] = useState(false)
 
     const [buyoutPaid, setBuyoutPaid] = useState(false)
+    // Prix du jour (src/lib/buyout/price.ts) : 50 €, sauf Green Friday (04/12/2026) à 5 €.
+    const [buyoutPrice, setBuyoutPrice] = useState<{ priceEur: number; regularPriceEur: number; greenFriday: boolean }>({ priceEur: 50, regularPriceEur: 50, greenFriday: false })
     const [medicalCerts, setMedicalCerts] = useState<any[]>([])
     const [showMedForm, setShowMedForm] = useState(false)
     const [medDates, setMedDates] = useState({ start: "", end: "", note: "" })
@@ -53,18 +55,31 @@ export default function ProfilePage() {
                 setRecords(data.records)
             }
         } catch (e) { }
+        try {
+            const res = await fetch("/api/user/buyout")
+            if (res.ok) {
+                const b = await res.json()
+                setBuyoutPrice({ priceEur: b.priceEur, regularPriceEur: b.regularPriceEur, greenFriday: !!b.greenFriday })
+            }
+        } catch (e) { }
     }
 
     const handleBuyout = async () => {
-        if (!confirm("Voulez-vous vraiment payer le buyout de 50€ ? Cela stoppera toutes vos futures amendes.")) return
+        if (!confirm(`Voulez-vous vraiment payer le buyout de ${buyoutPrice.priceEur}€ ? Cela stoppera toutes vos futures amendes.`)) return
         setLoading(true)
         try {
-            const res = await fetch("/api/user/buyout", { method: "POST" })
+            const res = await fetch("/api/user/buyout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ expectedPriceEur: buyoutPrice.priceEur }),
+            })
             const data = await res.json()
             if (res.ok) {
                 setBuyoutPaid(true)
                 setMessage({ text: "Buyout effectué ! Vous êtes libre (pour le futur).", type: "success" })
             } else {
+                // Prix changé entre-temps (fin du Green Friday) : on affiche le nouveau prix.
+                if (typeof data.priceEur === "number") setBuyoutPrice((p) => ({ ...p, priceEur: data.priceEur, greenFriday: data.priceEur < p.regularPriceEur }))
                 throw new Error(data.message)
             }
         } catch (err: any) {
@@ -256,9 +271,15 @@ export default function ProfilePage() {
                         <div>
                             <h2 className="text-xl font-bold text-gray-900 mb-2">Buyout Défi</h2>
                             <p className="text-gray-500 text-sm mb-4">
-                                Pour 50€, vous pouvez stopper la génération de toute amende future.
+                                Pour {buyoutPrice.priceEur}€, vous pouvez stopper la génération de toute amende future.
                                 Les amendes déjà émises restent dues à la cagnotte.
                             </p>
+                            {buyoutPrice.greenFriday && !buyoutPaid && (
+                                <p className="mb-4 text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                                    🍝 Green Friday : aujourd&apos;hui seulement, le buyout passe de <s>{buyoutPrice.regularPriceEur}€</s> à {buyoutPrice.priceEur}€.
+                                    Il est l&apos;heure, pour les pleutres, de capituler !
+                                </p>
+                            )}
 
                             {buyoutPaid ? (
                                 <div className="bg-green-50 text-green-700 p-4 rounded-xl border border-green-100 font-bold flex items-center gap-2">
@@ -270,7 +291,7 @@ export default function ProfilePage() {
                                     disabled={loading}
                                     className="bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-6 rounded-xl transition-all shadow-sm flex items-center gap-2"
                                 >
-                                    <span>💸</span> Payer le Buyout (50€)
+                                    <span>💸</span> Payer le Buyout ({buyoutPrice.priceEur}€)
                                 </button>
                             )}
                         </div>

@@ -9,6 +9,7 @@ import RewardDetailSheet from "./RewardDetailSheet"
 import WorkoutEntry from "./dashboard/WorkoutEntry"
 import GiftRepsCard from "./dashboard/GiftRepsCard"
 import AdventCalendar, { type AdventEncodedSets } from "./dashboard/AdventCalendar"
+import GreenFridayBuyout from "./dashboard/GreenFridayBuyout"
 import StatCards from "./dashboard/StatCards"
 import SocialFeed from "./dashboard/SocialFeed"
 import TrophySection from "./dashboard/TrophySection"
@@ -799,6 +800,9 @@ export default function ChallengeDashboard() {
                     session={session}
                     currentUserStats={data.leaderboard.find(u => (u as any).id === (session?.user as any)?.id)}
                 />
+
+                {/* Green Friday (04/12/2026) : le Dieu Spaghetti propose le buy-out à 5 € ; invisible les autres jours. */}
+                <GreenFridayBuyout onPaid={() => fetchData(selectedDate)} />
 
                 {/* Calendrier de l'Avent (décembre 2026) : se masque tout seul hors décembre. */}
                 <AdventCalendar currentUserId={myId} onRepsEncoded={onAdventReps} />
