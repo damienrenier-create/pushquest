@@ -2,7 +2,7 @@
  * Calendrier de l'Avent de Pompes entre potes (décembre 2026, page d'accueil).
  *
  * Un défi par jour du 1er au 24 décembre. Chaque joueur coche « j'ai participé » ; tout le monde voit qui l'a fait.
- * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12). Un jour sans défi écrit reste « à venir » : personne ne peut
+ * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12, 10-12 le 09/12). Un jour sans défi écrit reste « à venir » : personne ne peut
  * le cocher, et il ne casse la série de personne (il est transparent).
  *   ⚠️ N'ajoute pas après coup le défi d'un jour déjà passé : ce jour deviendrait un trou dans la série de tout le monde.
  *
@@ -82,6 +82,24 @@ export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
         emoji: "🎸", title: "Roxanne", level: 2, song: "The Police · Roxanne",
         text: "Toute la chanson : on bouge à chaque « Roxanne ».",
         ideas: ["« Roxanne » → 1 traction", "ou 3 squats"],
+    },
+    // Sartay, 09/12/2026 : « 10 : boucler la journée en 10 series exactement », « 11 : faire des séries de 11 »,
+    //   « 12 : horloge : 1+2+3+4+5.. jusqu'à faire le compte du jour ». Les nombres des idées : objectif standard du jour
+    //   (344, 345, 346), vérifiés dans calendar.test.ts.
+    10: {
+        emoji: "🔟", title: "La journée en 10 séries", level: 3,
+        text: "Boucle ton objectif du jour en 10 séries exactement : ni 9, ni 11.",
+        ideas: ["344 reps → environ 35 par série"],
+    },
+    11: {
+        emoji: "🎯", title: "Des séries de 11", level: 2,
+        text: "Aujourd'hui, toutes tes séries font 11 reps, jusqu'à ton objectif du jour.",
+        ideas: ["345 reps → 32 séries de 11"],
+    },
+    12: {
+        emoji: "🕛", title: "L'horloge", level: 3,
+        text: "1 rep, puis 2, puis 3, puis 4, puis 5… et tu continues jusqu'à faire le compte du jour.",
+        ideas: ["346 reps → jusqu'à la série de 26"],
     },
 }
 

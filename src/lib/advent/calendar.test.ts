@@ -5,6 +5,7 @@ import {
     adventRepsSummary, adventStreakBonus, adventStreakNow, adventVisible, adventXpAdjustments, adventXpPlan, daysBetween,
 } from "./calendar"
 import { planSets } from "../mcp/player/plan"
+import { getRequiredRepsForDate } from "../challenge"
 
 const D = (n: number) => adventDate(n)
 
@@ -69,6 +70,17 @@ describe("Calendrier de l'Avent : les défis donnés par Sartay", () => {
         expect(ADVENT_CHALLENGES[8]!.ideas!.join(" ")).toMatch(/baby.*pompe.*donne-moi.*squat/)
         expect(ADVENT_CHALLENGES[9]!.ideas!.join(" ")).toMatch(/Roxanne.*traction.*3 squats/)
         for (let d = 6; d <= 9; d++) expect([1, 2, 3]).toContain(ADVENT_CHALLENGES[d]!.level)
+    })
+
+    it("les jours 10 à 12 (09/12) : les nombres affichés collent à l'objectif du jour", () => {
+        const ideas = (d: number) => ADVENT_CHALLENGES[d]!.ideas!.join(" ")
+        const goal = (d: number) => getRequiredRepsForDate(D(d))
+        for (const d of [10, 11, 12]) expect(ideas(d)).toContain(`${goal(d)} reps`)
+        expect(ideas(10)).toContain(`${Math.ceil(goal(10) / 10)} par série`)
+        expect(ideas(11)).toContain(`${Math.ceil(goal(11) / 11)} séries de 11`)
+        let sum = 0, last = 0
+        while (sum < goal(12)) sum += ++last
+        expect(ideas(12)).toContain(`la série de ${last}`)
     })
 })
 
