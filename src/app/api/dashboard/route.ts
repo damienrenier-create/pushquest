@@ -23,7 +23,9 @@ import { calculateAllUsersXP } from "@/lib/xp";
 import { getXPForReward } from "@/lib/rewards";
 import { getCompetitiveDangerList } from "@/lib/competitive-danger";
 import { GIFT_RECIPIENT_ID, GIFT_ACTIVE } from "@/lib/gift";
-import { quotaTotalWithGifts, setEffort } from "@/lib/quota";
+import { setEffort } from "@/lib/quota";
+import { quotaTotalWithWheel, wheelBonusReps } from "@/lib/advent/wheel";
+import { loadWheelEffects } from "@/lib/advent/wheelStore";
 import { CANONIZED_CUSTOM_SPRITES } from "@/lib/gamebook/yellow/create/customSpecies";
 import { auditSaveVisuals, generatedReadyIds } from "@/lib/gamebook/yellow/data/visualAudit";
 
@@ -130,6 +132,10 @@ export async function GET(req: Request) {
         // Reps offertes à Milka (cadeau) — agrégées depuis tous les donneurs (sets avec offeredToUserId)
         const giftsToMilka = allUsers.flatMap((u: any) => (u.sets || []).filter((s: any) => s.offeredToUserId === GIFT_RECIPIENT_ID));
 
+        // Roue du 13/12/2026 (calendrier de l'Avent) : un exercice qui « compte double » aide à boucler l'objectif de CE jour
+        // (amende, série de jours). Un malus n'y change rien. Aucune requête avant le 13.
+        const wheelEffects = await loadWheelEffects();
+
         // --- 3. Lazy Fine Calculation ---
         const fineDates = getDatesInRangeToToday(FINE_START_DATE).filter(d => d < today).slice(-7);
 
@@ -173,7 +179,7 @@ export async function GET(req: Request) {
                 // Reps offertes à Milka : excluent les reps données par le donneur de SON quota,
                 // et ajoutent (capé) les reps reçues au quota du bénéficiaire.
                 const giftSetsForU = u.id === GIFT_RECIPIENT_ID ? giftsToMilka : [];
-                const dayTotal = quotaTotalWithGifts(u.sets || [], giftSetsForU, d, req);
+                const dayTotal = quotaTotalWithWheel(u.sets || [], giftSetsForU, d, req, wheelEffects.get(u.id));
 
                 if (existingFine) {
                     // If fine exists but requirement met, delete it
@@ -256,7 +262,7 @@ export async function GET(req: Request) {
                     const d = dates[i];
                     const req = getDailyTargetForUserOnDate(u, d);
                     const giftSetsForU = u.id === GIFT_RECIPIENT_ID ? giftsToMilka : [];
-                    const dayTotal = quotaTotalWithGifts(uSets, giftSetsForU, d, req);
+                    const dayTotal = quotaTotalWithWheel(uSets, giftSetsForU, d, req, wheelEffects.get(u.id));
                     const isExcused = isVeteran || (u.medicalCertificates?.some((c: any) => d >= c.startDateISO && d <= c.endDateISO));
                     const isComp = (dayTotal >= req) || isExcused;
                     
@@ -299,7 +305,7 @@ export async function GET(req: Request) {
                     const d = s.date;
                     const req = getDailyTargetForUserOnDate(u, d);
                     const giftSetsForU = u.id === GIFT_RECIPIENT_ID ? giftsToMilka : [];
-                    return quotaTotalWithGifts(uSets, giftSetsForU, d, req) >= req;
+                    return quotaTotalWithWheel(uSets, giftSetsForU, d, req, wheelEffects.get(u.id)) >= req;
                 }).length, // Note: Simplified but accurate enough for badges
                 totalPushupsAllTime,
                 totalPullupsAllTime,
@@ -499,7 +505,7 @@ export async function GET(req: Request) {
                 squats: daySets.filter((s: any) => s.exercise === "SQUAT").reduce((sum: number, s: any) => (sum || 0) + (s.reps || 0), 0),
                 total,
                 requirement: req,
-                isValidated: total >= req || isExcused
+                isValidated: total + wheelBonusReps(wheelEffects.get(userId), date, daySets) >= req || isExcused
             };
         });
 
@@ -521,7 +527,7 @@ export async function GET(req: Request) {
                 squats: daySets.filter((s: any) => s.exercise === "SQUAT").reduce((sum: number, s: any) => (sum || 0) + (s.reps || 0), 0),
                 total,
                 requirement: req,
-                isValidated: total >= req || isExcused
+                isValidated: total + wheelBonusReps(wheelEffects.get(userId), date, daySets) >= req || isExcused
             };
         });
 

@@ -41,6 +41,7 @@ model User {
   xpAdjustments XpAdjustment[]
   specialWorkoutEntries SpecialWorkoutEntry[]
   adventChecks          AdventCheck[]
+  adventWheels          AdventWheel[]
   betsCreated            Bet[]            @relation("BetsCreated")
   betsTargeted           Bet[]            @relation("BetsTargeted")
   betEntries             BetEntry[]
@@ -740,6 +741,21 @@ model AdventCheck {
   // Défi qui propose des reps (6 décembre) : quand le joueur a accepté de les encoder. Une seule fois ; ensuite la
   //   coche ne peut plus être retirée (sinon on pourrait recocher et encoder deux fois).
   repsAt    DateTime?
+
+  @@unique([userId, date])
+  @@index([date])
+}
+
+// La roue des possibles (défi du 13 décembre 2026, src/lib/advent/wheel.ts) : les tirages du joueur, dans l'ordre.
+//   3 au plus ; le DERNIER compte.
+model AdventWheel {
+  id        String   @id @default(cuid())
+  date      String   // YYYY-MM-DD, jour du défi (heure de Paris)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spins     String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, date])
   @@index([date])

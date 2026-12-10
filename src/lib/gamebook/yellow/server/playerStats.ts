@@ -7,6 +7,8 @@
 import prisma from "@/lib/prisma"
 import { getTodayISO, getYesterdayISO, getDailyTargetWithModifiers, getDailyTargetForUserOnDate, getDatesInRangeToYesterday } from "@/lib/challenge"
 import { ownQuotaTotal } from "@/lib/quota"
+import { wheelBonusReps } from "@/lib/advent/wheel"
+import { loadWheelEffects } from "@/lib/advent/wheelStore"
 import type { WildPlayerCtx } from "../data/encounters"
 import type { SaiyanWindow } from "../data/saiyanConfig"
 
@@ -62,8 +64,9 @@ export async function getSaiyanWindow(userId: string, since: string): Promise<Sa
 
     // AMENDE (0 point) : fenêtre [since → hier]. Invité (jamais amendé financièrement) : pénalité = quota RATÉ un jour terminé.
     let missedQuota = false
-    if (hasWindow) {
-        for (const d of getDatesInRangeToYesterday(since)) if ((repsByDate[d] ?? 0) < getDailyTargetForUserOnDate(user, d)) { missedQuota = true; break }
+    if (hasWindow && user.isGuest) {
+        const wheel = (await loadWheelEffects(userId)).get(userId) // roue du 13/12/2026 : « compte double » aide, un malus n'enlève rien
+        for (const d of getDatesInRangeToYesterday(since)) if ((repsByDate[d] ?? 0) + wheelBonusReps(wheel, d, sets) < getDailyTargetForUserOnDate(user, d)) { missedQuota = true; break }
     }
     const hadFine = user.isGuest ? missedQuota : !!fine
     return { hadFine, quotaDoubled }

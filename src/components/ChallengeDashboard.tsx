@@ -10,6 +10,7 @@ import WorkoutEntry from "./dashboard/WorkoutEntry"
 import GiftRepsCard from "./dashboard/GiftRepsCard"
 import AdventCalendar, { type AdventEncodedSets } from "./dashboard/AdventCalendar"
 import GreenFridayBuyout from "./dashboard/GreenFridayBuyout"
+import { WHEEL_DATE, wheelBonusReps, wheelNote, type WheelEffect } from "@/lib/advent/wheel"
 import StatCards from "./dashboard/StatCards"
 import SocialFeed from "./dashboard/SocialFeed"
 import TrophySection from "./dashboard/TrophySection"
@@ -169,6 +170,7 @@ export default function ChallengeDashboard() {
     const [saving, setSaving] = useState(false)
     const [activeTab, setActiveTab] = useState<'saisie' | 'graphs' | 'cagnotte' | 'trophees' | 'paris'>('saisie')
     const [selectedDate, setSelectedDate] = useState<string>(DEFAULT_DASHBOARD_DATA.selectedDateISO)
+    const [wheelEffect, setWheelEffect] = useState<WheelEffect | null>(null) // roue de l'Avent (13/12/2026), donnée par AdventCalendar
     const lastFetchTime = useRef<number>(Date.now())
     const [localSets, setLocalSets] = useState<{ pushups: (number | "")[]; pullups: (number | "")[]; squats: (number | "")[]; planks: (number | "")[] }>({
         pushups: [""],
@@ -732,6 +734,13 @@ export default function ChallengeDashboard() {
     const sumSets = (sets: (number | "")[]) => sets.reduce<number>((a, b) => a + (Number(b) || 0), 0)
     const currentTotal = sumSets(localSets?.pushups || []) + sumSets(localSets?.pullups || []) + sumSets(localSets?.squats || []) + Math.floor(sumSets(localSets?.planks || []) / 5)
     const missing = Math.max(0, (data?.requiredReps?.selected ?? 0) - currentTotal)
+    // Roue de l'Avent : le 13 décembre, un exercice peut compter double pour l'objectif affiché (calculé sur les cases remplies).
+    const wheelOn = selectedDate === WHEEL_DATE ? wheelEffect : null
+    const wheelSets = wheelOn
+        ? ([["PUSHUP", localSets?.pushups], ["PULLUP", localSets?.pullups], ["SQUAT", localSets?.squats], ["PLANK", localSets?.planks]] as const)
+            .flatMap(([exercise, reps]) => (reps || []).map((r) => ({ date: WHEEL_DATE, exercise, reps: Number(r) || 0 })))
+        : []
+    const wheelBonus = wheelBonusReps(wheelOn, selectedDate, wheelSets)
 
     const totalSquatsAllTime = data.leaderboard.find(u => (u as any).id === (session?.user as any)?.id)?.totalSquatsAllTime || 0;
     const badgesCount = data.badges.earned.trophies.length + data.badges.earned.specialDays.length;
@@ -794,7 +803,8 @@ export default function ChallengeDashboard() {
                     todayISO={data.todayISO}
                     selectedDate={selectedDate}
                     requiredReps={data.requiredReps?.selected || 0}
-                    currentTotal={currentTotal}
+                    currentTotal={currentTotal + wheelBonus}
+                    wheelNote={wheelOn ? wheelNote(wheelOn, wheelSets, data.requiredReps?.selected || 0) : null}
                     league={(session?.user as any)?.league}
                     handleSwitchEgo={handleSwitchEgo}
                     session={session}
@@ -805,7 +815,7 @@ export default function ChallengeDashboard() {
                 <GreenFridayBuyout onPaid={() => fetchData(selectedDate)} />
 
                 {/* Calendrier de l'Avent (décembre 2026) : se masque tout seul hors décembre. */}
-                <AdventCalendar currentUserId={myId} onRepsEncoded={onAdventReps} />
+                <AdventCalendar currentUserId={myId} onRepsEncoded={onAdventReps} onWheel={setWheelEffect} />
 
                 <div className="flex bg-white rounded-2xl p-1 shadow-sm border border-gray-100 overflow-x-auto no-scrollbar">
                     <button onClick={() => setActiveTab('saisie')} className={`flex-1 min-w-[80px] py-3 text-[10px] sm:text-xs font-black uppercase tracking-wider rounded-xl transition-all ${activeTab === 'saisie' ? 'bg-blue-600 text-white shadow-md' : 'text-gray-500 hover:bg-gray-50'}`}>Saisie</button>

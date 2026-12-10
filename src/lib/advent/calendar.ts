@@ -2,7 +2,7 @@
  * Calendrier de l'Avent de Pompes entre potes (décembre 2026, page d'accueil).
  *
  * Un défi par jour du 1er au 24 décembre. Chaque joueur coche « j'ai participé » ; tout le monde voit qui l'a fait.
- * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12, 10-12 le 09/12). Un jour sans défi écrit reste « à venir » : personne ne peut
+ * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12, 10-13 le 09/12). Un jour sans défi écrit reste « à venir » : personne ne peut
  * le cocher, et il ne casse la série de personne (il est transparent).
  *   ⚠️ N'ajoute pas après coup le défi d'un jour déjà passé : ce jour deviendrait un trou dans la série de tout le monde.
  *
@@ -42,6 +42,8 @@ export type AdventChallenge = {
     song?: string
     /** Si présent : après la coche, le Dieu Spaghetti propose d'encoder ces séries le jour du défi (une seule fois). */
     reps?: AdventReps
+    /** Le 13 décembre : la roue des possibles (src/lib/advent/wheel.ts). Se lance ce jour-là seulement, 3 chances. */
+    wheel?: true
 }
 
 export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
@@ -100,6 +102,10 @@ export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
         emoji: "🕛", title: "L'horloge", level: 3,
         text: "1 rep, puis 2, puis 3, puis 4, puis 5… et tu continues jusqu'à faire le compte du jour.",
         ideas: ["346 reps → jusqu'à la série de 26"],
+    },
+    13: {
+        emoji: "🎡", title: "La roue des possibles", level: 2, wheel: true,
+        text: "Fais tourner la roue : elle change les règles de ta journée. Puis atteins l'objectif qu'elle t'a donné.",
     },
 }
 

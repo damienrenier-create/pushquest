@@ -1,6 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { wheelRotation, type WheelEffect } from "@/lib/advent/wheel"
+import AdventWheel, { WHEEL_SPIN_MS, wheelRestAngle, type WheelState } from "./AdventWheel"
 
 /**
  * AdventCalendar — calendrier de l'Avent de la page d'accueil (décembre 2026).
@@ -8,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
  * + la série (voir src/lib/advent/calendar.ts). Se masque tout seul hors décembre.
  * Charge UNE fois (pas à chaque retour sur l'appli), sauf si le jour a changé entre-temps.
  * Défi qui propose des reps (6 décembre) : après la coche, le Dieu Spaghetti demande s'il doit les encoder.
+ * Le 13 décembre : la roue des possibles (AdventWheel). Le tirage vient du serveur ; on l'affiche quand la roue s'arrête.
  */
 
 export type AdventEncodedSets = { squats?: number[]; pushups?: number[]; pullups?: number[]; plank_seconds?: number[] }
@@ -19,7 +22,7 @@ type Challenge = {
 type LockedDay = { day: number; date: string; state: "locked" }
 type OpenDay = {
     day: number; date: string; state: "open" | "closed"
-    challenge: Challenge | null; canCheck: boolean; canUncheck: boolean; canEncode: boolean; repsEncoded: boolean
+    challenge: Challenge | null; wheel?: WheelState | null; canCheck: boolean; canUncheck: boolean; canEncode: boolean; repsEncoded: boolean
     deadline: string; mine: boolean; myXp: number
     participants: Participant[]
 }
@@ -30,15 +33,18 @@ type Advent =
         visible: true; todayISO: string; todayDay: number | null; streak: number; todayDone: boolean; nextXp: number | null
         totalXp: number; streakStep: number; streakCap: number; days: Day[]
         encoded?: { day: number; date: string; summary: string; sets: AdventEncodedSets }
+        spun?: { index: number; effect: WheelEffect }
     }
 
 const parisToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date())
 const isOpen = (d: Day): d is OpenDay => d.state !== "locked"
 
-export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
+export default function AdventCalendar({ currentUserId, onRepsEncoded, onWheel }: {
     currentUserId?: string
     /** Les reps viennent d'être AJOUTÉES en base ce jour-là : le tableau de bord doit les reprendre. */
     onRepsEncoded?: (date: string, sets: AdventEncodedSets) => void
+    /** Le tirage de la roue du 13 décembre (null : pas encore lancée) : l'objectif affiché en tient compte. */
+    onWheel?: (effect: WheelEffect | null) => void
 }) {
     const [advent, setAdvent] = useState<Advent | null>(null)
     const [selected, setSelected] = useState<number | null>(null)
@@ -46,6 +52,9 @@ export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
     const [error, setError] = useState<string | null>(null)
     const [askReps, setAskReps] = useState<number | null>(null) // jour pour lequel le Dieu Spaghetti pose la question
     const [notice, setNotice] = useState<string | null>(null)
+    const [angle, setAngle] = useState<number | null>(null) // roue : null = au repos sur le dernier tirage
+    const [spinning, setSpinning] = useState(false)
+    const spinTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const stripRef = useRef<HTMLDivElement | null>(null)
     const loadedToday = useRef<string | null>(null)
 
@@ -73,6 +82,12 @@ export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
         document.addEventListener("visibilitychange", onVisible)
         return () => document.removeEventListener("visibilitychange", onVisible)
     }, [load])
+
+    useEffect(() => () => { if (spinTimer.current) clearTimeout(spinTimer.current) }, [])
+
+    const wheel = advent?.visible ? advent.days.filter(isOpen).find((d) => d.wheel)?.wheel ?? null : null
+    const wheelEffect = wheel?.effect ?? null
+    useEffect(() => { onWheel?.(wheelEffect) }, [wheelEffect, onWheel])
 
     // La case choisie au centre de la bande (sans faire défiler la page).
     useEffect(() => {
@@ -116,6 +131,26 @@ export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
         setAskReps(null)
         setNotice(`🍝 C'est noté : ${a.encoded.summary} ajoutés à ton ${a.encoded.day} décembre.`)
         onRepsEncoded?.(a.encoded.date, a.encoded.sets)
+    }
+
+    // La roue : le serveur tire, la roue tourne jusqu'à la part tirée, puis on affiche le résultat. « busy » jusqu'à l'arrêt :
+    //   on ne peut ni relancer ni cocher avant d'avoir vu son tirage.
+    const spin = async (day: number) => {
+        setBusy(true)
+        setError(null)
+        setNotice(null)
+        try {
+            const res = await fetch("/api/advent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ day, spin: true }) })
+            const a = await res.json().catch(() => null)
+            if (!res.ok || !a?.spun) { setError(a?.message || "La roue est coincée, réessaie."); setBusy(false); return }
+            const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            setSpinning(true)
+            setAngle(wheelRotation(angle ?? wheelRestAngle(wheelEffect), a.spun.index))
+            spinTimer.current = setTimeout(() => { setAdvent(a); setSpinning(false); setBusy(false) }, still ? 0 : WHEEL_SPIN_MS + 150)
+        } catch {
+            setError("Pas de réseau : réessaie dans un instant.")
+            setBusy(false)
+        }
     }
 
     if (!advent?.visible) return null
@@ -166,6 +201,9 @@ export default function AdventCalendar({ currentUserId, onRepsEncoded }: {
                     busy={busy}
                     currentUserId={currentUserId}
                     asking={askReps === current.day}
+                    angle={angle ?? wheelRestAngle(wheelEffect)}
+                    spinning={spinning}
+                    onSpin={spin}
                     onAnswer={answer}
                     onEncode={encode}
                     onAsk={(day) => { setAskReps(day); setNotice(null) }}
@@ -187,12 +225,15 @@ function lastOpenDay(days: Day[]): number | null {
     return open.length ? open[open.length - 1].day : null
 }
 
-function DayPanel({ day, advent, busy, currentUserId, asking, onAnswer, onEncode, onAsk, onDecline }: {
+function DayPanel({ day, advent, busy, currentUserId, asking, angle, spinning, onSpin, onAnswer, onEncode, onAsk, onDecline }: {
     day: Day
     advent: Extract<Advent, { visible: true }>
     busy: boolean
     currentUserId?: string
     asking: boolean
+    angle: number
+    spinning: boolean
+    onSpin: (day: number) => void
     onAnswer: (day: number, participated: boolean) => void
     onEncode: (day: number) => void
     onAsk: (day: number) => void
@@ -229,6 +270,10 @@ function DayPanel({ day, advent, busy, currentUserId, asking, onAnswer, onEncode
                 <p className="text-[11px] font-bold text-amber-700">🍝 Valide-le : le Dieu Spaghetti te proposera de compter {c.repsSummary} dans tes reps.</p>
             )}
 
+            {day.wheel && (day.wheel.effect || day.wheel.canSpin) && (
+                <AdventWheel wheel={day.wheel} angle={angle} spinning={spinning} busy={busy} onSpin={() => onSpin(day.day)} />
+            )}
+
             {day.mine ? (
                 <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
                     <span className="text-sm font-black text-emerald-700">✅ Tu as participé · <span className="whitespace-nowrap">+{day.myXp} XP</span></span>
@@ -246,6 +291,10 @@ function DayPanel({ day, advent, busy, currentUserId, asking, onAnswer, onEncode
                 >
                     {busy ? "…" : `🙋 J'ai participé ! (+${gain} XP)`}
                 </button>
+            ) : day.wheel?.canSpin ? (
+                <p className="text-xs font-bold text-gray-500">Lance la roue, atteins son objectif, puis coche ta participation ici.</p>
+            ) : day.wheel && !day.wheel.effect ? (
+                <p className="text-xs font-bold text-gray-400">La roue ne tournait que le {day.day} décembre.</p>
             ) : (
                 <p className="text-xs font-bold text-gray-400">Défi terminé : il se cochait jusqu&apos;au {day.deadline}.</p>
             )}

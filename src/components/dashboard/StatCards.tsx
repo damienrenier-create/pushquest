@@ -12,6 +12,8 @@ interface StatCardsProps {
     selectedDate: string
     requiredReps: number
     currentTotal: number
+    /** Roue de l'Avent (13/12/2026) : ce qu'elle change au total du jour. */
+    wheelNote?: string | null
     league: string
     handleSwitchEgo: () => void
     session: any
@@ -29,6 +31,7 @@ export default function StatCards({
     selectedDate,
     requiredReps,
     currentTotal,
+    wheelNote,
     league,
     handleSwitchEgo,
     session,
@@ -171,6 +174,7 @@ export default function StatCards({
 
                     {/* Progression Bar */}
                     <div className="space-y-4 mb-6">
+                        {wheelNote && <p className="text-xs font-black text-amber-300">{wheelNote}</p>}
                         <div className="h-4 w-full bg-slate-800/50 rounded-2xl overflow-hidden p-1 border border-white/5">
                             <div 
                                 className={`h-full rounded-xl transition-all duration-1000 ease-out relative ${

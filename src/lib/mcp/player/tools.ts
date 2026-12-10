@@ -6,7 +6,9 @@
 
 import prisma from "@/lib/prisma"
 import { getAllowedEncodingDates, getDailyTargetWithModifiers, getTodayISO } from "@/lib/challenge"
-import { quotaTotalWithGifts, setEffort } from "@/lib/quota"
+import { setEffort } from "@/lib/quota"
+import { WHEEL_DATE, quotaTotalWithWheel, wheelNote } from "@/lib/advent/wheel"
+import { loadWheelEffects } from "@/lib/advent/wheelStore"
 import { captureRepsSnapshot, detectRepsDropAndPenalize } from "@/lib/gamebook/antiCheat"
 import type { ToolLike } from "../server"
 import { afterSetsChanged, leagueXpSnapshot } from "./rewards"
@@ -30,13 +32,16 @@ function pickDate(raw: unknown): string {
 }
 
 async function daySummary(user: PlayerRow, date: string) {
-    const [own, gifts, quota] = await Promise.all([
+    const [own, gifts, quota, wheels] = await Promise.all([
         db.exerciseSet.findMany({ where: { userId: user.id, date }, orderBy: { createdAt: "asc" } }),
         db.exerciseSet.findMany({ where: { offeredToUserId: user.id, date } }),
         getDailyTargetWithModifiers(user, date, prisma),
+        loadWheelEffects(user.id), // roue du 13/12/2026 : un exercice qui compte double aide à atteindre le quota
     ])
+    const wheel = date === WHEEL_DATE ? wheels.get(user.id) : undefined
+    const note = wheel ? wheelNote(wheel, own, quota.target) : null
     const mine = own.filter((s: { offeredToUserId: string | null }) => !s.offeredToUserId)
-    const done = quotaTotalWithGifts(own, gifts, date, quota.target)
+    const done = quotaTotalWithWheel(own, gifts, date, quota.target, wheel)
     const series: Record<string, number[]> = {}
     for (const ex of EXERCISES) {
         const reps = mine.filter((s: { exercise: string }) => s.exercise === ex).map((s: { reps: number }) => s.reps)
@@ -49,6 +54,7 @@ async function daySummary(user: PlayerRow, date: string) {
         reste: Math.max(0, quota.target - done),
         quota_atteint: done >= quota.target,
         series,
+        ...(note ? { roue_de_l_avent: note } : {}),
         ...(gifts.length ? { reps_offertes_par_d_autres: gifts.reduce((a: number, s: any) => a + setEffort(s), 0) } : {}),
     }
 }
