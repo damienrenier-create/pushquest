@@ -8,7 +8,7 @@ import { getAllowedEncodingDates, getDailyTargetForUserOnDate, getTodayISO } fro
 import {
     ADVENT_CHALLENGES, ADVENT_DAY_COUNT, ADVENT_LEVEL_LABEL, ADVENT_STREAK_CAP, ADVENT_STREAK_STEP, ADVENT_XP_BY_LEVEL,
     ADVENT_XP_REASON_PREFIX, adventCanCheck, adventCanEncode, adventCanUncheck, adventDate, adventDayOf, adventDayState,
-    adventDeadline, adventRepsSummary, adventStreakNow, adventVisible, adventXpAdjustments, adventXpPlan,
+    adventDeadline, adventEveNote, adventRepsSummary, adventStreakNow, adventVisible, adventXpAdjustments, adventXpPlan,
 } from "@/lib/advent/calendar"
 import { WHEEL_DATE, WHEEL_MAX_SPINS, WHEEL_SLICES, cleanSpins, wheelEffectOf, wheelProgress, wheelSlice, type WheelEffect } from "@/lib/advent/wheel"
 import { planSets } from "@/lib/mcp/player/plan"
@@ -67,6 +67,7 @@ async function snapshot(userId: string, today: string) {
         totalXp: plan.reduce((a, l) => a + l.total, 0),
         streakStep: ADVENT_STREAK_STEP,
         streakCap: ADVENT_STREAK_CAP,
+        tomorrow: adventEveNote(today),
         days: DAYS.map((day) => {
             const date = adventDate(day)
             const state = adventDayState(day, today)

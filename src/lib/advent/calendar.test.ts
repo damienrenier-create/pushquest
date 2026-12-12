@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
     ADVENT_CHALLENGES, ADVENT_DAY_COUNT, ADVENT_STREAK_CAP, ADVENT_XP_BY_LEVEL, ADVENT_XP_REASON_PREFIX,
-    adventCanCheck, adventCanEncode, adventCanUncheck, adventDate, adventDayOf, adventDayState, adventDeadline,
+    adventCanCheck, adventCanEncode, adventCanUncheck, adventDate, adventDayOf, adventDayState, adventDeadline, adventEveNote,
     adventRepsSummary, adventStreakBonus, adventStreakNow, adventVisible, adventXpAdjustments, adventXpPlan, daysBetween,
 } from "./calendar"
 import { planSets } from "../mcp/player/plan"
@@ -81,6 +81,37 @@ describe("Calendrier de l'Avent : les défis donnés par Sartay", () => {
         let sum = 0, last = 0
         while (sum < goal(12)) sum += ++last
         expect(ideas(12)).toContain(`la série de ${last}`)
+    })
+
+    it("les jours 14 à 21 (12/12) : écrits, avec les bons nombres", () => {
+        for (let d = 14; d <= 21; d++) expect([1, 2, 3], `jour ${d}`).toContain(ADVENT_CHALLENGES[d]!.level)
+        const ideas = (d: number) => ADVENT_CHALLENGES[d]!.ideas!.join(" ")
+        const goal = (d: number) => getRequiredRepsForDate(D(d))
+        // 17 : 26 + 25 + … + 1 tombe pile sur l'objectif du jour.
+        let countdown = 0
+        for (let n = 26; n >= 1; n--) countdown += n
+        expect(countdown).toBe(goal(17))
+        expect(ideas(17)).toContain(`${goal(17)} reps`)
+        expect(ADVENT_CHALLENGES[17]!.text).toContain("26")
+        // 19 : as = 1 … roi = 13, quatre couleurs ; le paquet dépasse l'objectif du jour.
+        const deck = 4 * Array.from({ length: 13 }, (_, i) => i + 1).reduce((a, b) => a + b, 0)
+        expect(deck).toBe(364)
+        expect(deck).toBeGreaterThanOrEqual(goal(19))
+        expect(ideas(19)).toContain(`${deck} reps (objectif : ${goal(19)})`)
+        // 20 et 21 : les deux chansons, exercice au choix.
+        expect(ADVENT_CHALLENGES[20]!.song).toContain("All I Want for Christmas Is You")
+        expect(ADVENT_CHALLENGES[21]!.song).toContain("Last Christmas")
+        for (const d of [20, 21]) expect(ADVENT_CHALLENGES[d]!.text).toContain("Tu choisis l'exercice")
+    })
+
+    it("la veille du 14 (le 13), le calendrier prévient d'ouvrir la case dès le réveil", () => {
+        expect(adventEveNote(D(13))).toEqual({ day: 14, note: expect.stringContaining("dès ton réveil") })
+        expect(adventEveNote(D(12))).toBeNull()
+        expect(adventEveNote(D(14))).toBeNull()
+        expect(adventEveNote(D(24))).toBeNull()
+        expect(adventEveNote("2026-11-30")).toBeNull()
+        // La note ne dit rien du défi caché au-delà de l'heure.
+        expect(adventEveNote(D(13))!.note).not.toContain("50")
     })
 })
 

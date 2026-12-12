@@ -2,7 +2,8 @@
  * Calendrier de l'Avent de Pompes entre potes (décembre 2026, page d'accueil).
  *
  * Un défi par jour du 1er au 24 décembre. Chaque joueur coche « j'ai participé » ; tout le monde voit qui l'a fait.
- * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12, 10-13 le 09/12). Un jour sans défi écrit reste « à venir » : personne ne peut
+ * Les défis sont ceux que Sartay a donnés (jours 1-5 le 01/12/2026, 6-9 le 03/12, 10-13 le 09/12) ou validés (14-21 le 12/12,
+ * proposés par Claude). Un jour sans défi écrit reste « à venir » : personne ne peut
  * le cocher, et il ne casse la série de personne (il est transparent).
  *   ⚠️ N'ajoute pas après coup le défi d'un jour déjà passé : ce jour deviendrait un trou dans la série de tout le monde.
  *
@@ -44,6 +45,8 @@ export type AdventChallenge = {
     reps?: AdventReps
     /** Le 13 décembre : la roue des possibles (src/lib/advent/wheel.ts). Se lance ce jour-là seulement, 3 chances. */
     wheel?: true
+    /** Prévenu la VEILLE, en haut du calendrier (le défi lui-même reste caché jusqu'à son jour). */
+    eve?: string
 }
 
 export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
@@ -107,6 +110,54 @@ export const ADVENT_CHALLENGES: Partial<Record<number, AdventChallenge>> = {
         emoji: "🎡", title: "La roue des possibles", level: 2, wheel: true,
         text: "Fais tourner la roue : elle change les règles de ta journée. Puis atteins l'objectif qu'elle t'a donné.",
     },
+    // Sartay, 12/12/2026 : « ok pour tout ça », « le 13 il faut prévenir d'ouvrir le 14 en début de journée ! »,
+    //   « all i want le 20 et last christmas le 21 laisse le choix de l'exo pour les 2 chansons ».
+    //   Les nombres des idées : objectif standard du jour (351 le 17, 353 le 19), vérifiés dans calendar.test.ts.
+    14: {
+        emoji: "☀️", title: "Avant 9 h", level: 1,
+        text: "Fais au moins 50 reps avant 9 h du matin, avec l'exercice que tu veux.",
+        eve: "Demain, ouvre la case du 14 dès ton réveil : son défi se joue avant 9 h.",
+    },
+    15: {
+        emoji: "🐢", title: "Au ralenti", level: 2,
+        text: "3 × 10 pompes et 3 × 10 squats, en prenant 5 secondes pour descendre à chaque rep.",
+    },
+    16: {
+        emoji: "❄️", title: "Une série dehors", level: 1,
+        text: "Une série en plein air, en t-shirt. Une photo ou une vidéo est la bienvenue.",
+    },
+    17: {
+        emoji: "🚀", title: "Le compte à rebours", level: 3,
+        text: "L'horloge à l'envers : une série de 26, puis 25, puis 24… et tu descends jusqu'à 1.",
+        ideas: ["26 + 25 + … + 1 = 351 reps : pile l'objectif du jour"],
+    },
+    18: {
+        emoji: "🎅", title: "En tenue de Noël", level: 1,
+        text: "Toutes tes séries du jour en pull de Noël ou en bonnet de Père Noël.",
+    },
+    19: {
+        emoji: "🃏", title: "Le jeu de cartes", level: 3,
+        text: "Retourne les 52 cartes une par une. Carte rouge : des pompes. Carte noire : des squats. Chaque carte vaut son chiffre.",
+        ideas: ["as = 1", "valet = 11", "dame = 12", "roi = 13", "le paquet = 364 reps (objectif : 353)"],
+    },
+    20: {
+        emoji: "🎄", title: "All I Want for Christmas Is You", level: 2, song: "Mariah Carey · All I Want for Christmas Is You",
+        text: "Toute la chanson : 1 rep à chaque « you ». Tu choisis l'exercice.",
+        ideas: ["« you » → 1 pompe", "ou 1 squat", "ou 1 traction"],
+    },
+    21: {
+        emoji: "🎁", title: "Last Christmas", level: 2, song: "Wham! · Last Christmas",
+        text: "Toute la chanson : 1 rep à chaque « Last Christmas ». Tu choisis l'exercice.",
+        ideas: ["« Last Christmas » → 1 pompe", "ou 1 squat", "ou 1 traction"],
+    },
+}
+
+/** La note à afficher aujourd'hui pour le défi de DEMAIN (ex. le 13 pour le 14), sinon null. */
+export function adventEveNote(todayISO: string): { day: number; note: string } | null {
+    const today = adventDayOf(todayISO)
+    if (!today) return null
+    const note = ADVENT_CHALLENGES[today + 1]?.eve
+    return note ? { day: today + 1, note } : null
 }
 
 // ─── Dates (chaînes YYYY-MM-DD, calcul en UTC pour ne dépendre d'aucun fuseau) ───

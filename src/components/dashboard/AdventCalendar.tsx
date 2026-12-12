@@ -32,6 +32,7 @@ type Advent =
     | {
         visible: true; todayISO: string; todayDay: number | null; streak: number; todayDone: boolean; nextXp: number | null
         totalXp: number; streakStep: number; streakCap: number; days: Day[]
+        tomorrow?: { day: number; note: string } | null
         encoded?: { day: number; date: string; summary: string; sets: AdventEncodedSets }
         spun?: { index: number; effect: WheelEffect }
     }
@@ -168,6 +169,10 @@ export default function AdventCalendar({ currentUserId, onRepsEncoded, onWheel }
                     <span className="bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full text-[11px] font-black whitespace-nowrap tabular-nums">+{advent.totalXp} XP</span>
                 </div>
             </div>
+
+            {advent.tomorrow && (
+                <p className="bg-amber-100 border-2 border-amber-300 text-amber-800 rounded-2xl px-3 py-2 text-xs font-black">⏰ {advent.tomorrow.note}</p>
+            )}
 
             <div ref={stripRef} className="flex gap-1.5 overflow-x-auto no-scrollbar py-1 px-0.5">
                 {advent.days.map((d) => {
