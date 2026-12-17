@@ -26,6 +26,7 @@ import { GIFT_RECIPIENT_ID, GIFT_ACTIVE } from "@/lib/gift";
 import { setEffort } from "@/lib/quota";
 import { quotaTotalWithWheel, wheelBonusReps } from "@/lib/advent/wheel";
 import { loadWheelEffects } from "@/lib/advent/wheelStore";
+import { SPRINT_DATES, SPRINT_EUR_PER_DAY, SPRINT_MAX_EUR, sprintBannerVisible, sprintFor } from "@/lib/sprint/finalSprint";
 import { CANONIZED_CUSTOM_SPRITES } from "@/lib/gamebook/yellow/create/customSpecies";
 import { auditSaveVisuals, generatedReadyIds } from "@/lib/gamebook/yellow/data/visualAudit";
 
@@ -244,6 +245,9 @@ export async function GET(req: Request) {
             const isInjured = u.medicalCertificates?.some((c: any) => today >= c.startDateISO && today <= c.endDateISO);
             const currentMedicalNote = u.medicalCertificates?.find((c: any) => today >= c.startDateISO && today <= c.endDateISO)?.note || null;
             const isVeteran = u.buyoutPaid;
+            // SPRINT FINAL (17 → 31/12/2026, src/lib/sprint/finalSprint.ts) : chaque jour réussi efface 10 € de ce que le
+            //   joueur doit (jamais sous 0 €). Ce qu'il doit (finesDueEur) et donc le total de la cagnotte baissent d'autant.
+            const sprint = sprintFor(u, uSets, u.id === GIFT_RECIPIENT_ID ? giftsToMilka : [], u.fines || [], today);
 
             // --- ENRICHED METRICS FOR REGULARITY CYCLE ---
             const todayISO = today;
@@ -317,7 +321,8 @@ export async function GET(req: Request) {
                 repsToday:
                     uSets.filter((s: any) => s.date === today && s.exercise !== "PLANK").reduce((sum: number, s: any) => sum + s.reps, 0) +
                     Math.floor(uSets.filter((s: any) => s.date === today && s.exercise === "PLANK").reduce((sum: number, s: any) => sum + s.reps, 0) / 5),
-                finesDueEur: (u.fines || []).filter((f: any) => f.status === "unpaid").reduce((sum: number, f: any) => sum + f.amountEur, 0),
+                finesDueEur: sprint.dueEur, // amendes non payées − ce que le Sprint final a effacé
+                sprintErasedEur: sprint.erasedEur,
                 finesPaidEur: (u.fines || []).filter((f: any) => f.status === "paid").reduce((sum: number, f: any) => sum + f.amountEur, 0),
                 potEventsEur: (u.potEvents || []).reduce((sum: number, e: any) => sum + e.amountEur, 0),
                 league: (u as any).league,
@@ -650,8 +655,22 @@ export async function GET(req: Request) {
                 potEur,
                 currentReward,
                 nextReward,
-                finesList: leaderboard.filter(u => u.finesDueEur > 0).map(u => ({ nickname: u.nickname, amount: u.finesDueEur }))
+                finesList: leaderboard.filter(u => u.finesDueEur > 0).map(u => ({ nickname: u.nickname, amount: u.finesDueEur })),
+                // Sprint final : euros effacés (déjà retirés de potEur et de finesList) — pour l'expliquer sous le total.
+                sprintErasedEur: leaderboard.reduce((sum, u) => sum + (u.sprintErasedEur || 0), 0),
             },
+            // SPRINT FINAL (17 → 31/12/2026) : le message et la progression du joueur. Seulement pour un joueur qui encode
+            //   (présent dans le classement : ni invité, ni fun, ni compte système), et seulement du 17 au 31.
+            sprint: (() => {
+                if (!sprintBannerVisible(today)) return null;
+                const me = allUsers.find((u: any) => u.id === userId);
+                if (!me) return null;
+                const s = sprintFor(me, me.sets || [], me.id === GIFT_RECIPIENT_ID ? giftsToMilka : [], me.fines || [], today);
+                return {
+                    today, dates: SPRINT_DATES, wonDates: s.wonDates, daysWon: s.daysWon, creditEur: s.creditEur,
+                    erasedEur: s.erasedEur, dueEur: s.dueEur, eurPerDay: SPRINT_EUR_PER_DAY, maxEur: SPRINT_MAX_EUR,
+                };
+            })(),
             sallyUp: {
                 enabledForSelectedDate: isLastDayOfMonth(selectedDate),
                 sallyDate, // le dernier jour du mois tant qu'il est encodable (visible toute la fenêtre), sinon null

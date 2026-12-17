@@ -148,7 +148,8 @@ export default function UserProfilePage() {
     const pullupPct = totalReps > 0 ? (pullups / totalReps) * 100 : 0
     const squatPct = totalReps > 0 ? (squats / totalReps) * 100 : 0
 
-    const unpaidFinesPot = (user.fines || [])
+    // Le serveur donne le vrai total (toutes les amendes non payées, moins le Sprint final) ; sinon, les 20 dernières.
+    const unpaidFinesPot = typeof user.finesDueEur === 'number' ? user.finesDueEur : (user.fines || [])
         .filter((f: any) => f.status === 'unpaid')
         .reduce((acc: number, f: any) => acc + f.amountEur, 0)
 
@@ -314,6 +315,9 @@ export default function UserProfilePage() {
                             <span className="text-lg sm:text-2xl font-black text-rose-500 tracking-normal">{unpaidFinesPot}€</span>
                             <span className="text-slate-600 font-bold text-[8px] sm:text-[9px] uppercase">💸</span>
                         </div>
+                        {(user.sprintErasedEur ?? 0) > 0 && (
+                            <span className="block mt-0.5 text-amber-400 font-black text-[8px] sm:text-[9px] uppercase tracking-widest">🏁 Sprint : −{user.sprintErasedEur}€</span>
+                        )}
                     </div>
                 </div>
             </div>

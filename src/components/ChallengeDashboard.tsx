@@ -10,6 +10,7 @@ import WorkoutEntry from "./dashboard/WorkoutEntry"
 import GiftRepsCard from "./dashboard/GiftRepsCard"
 import AdventCalendar, { type AdventEncodedSets } from "./dashboard/AdventCalendar"
 import GreenFridayBuyout from "./dashboard/GreenFridayBuyout"
+import SprintFinalBanner, { type SprintInfo } from "./dashboard/SprintFinalBanner"
 import { WHEEL_DATE, wheelBonusReps, wheelNote, type WheelEffect } from "@/lib/advent/wheel"
 import StatCards from "./dashboard/StatCards"
 import SocialFeed from "./dashboard/SocialFeed"
@@ -71,7 +72,11 @@ interface DashboardData {
         currentReward: { label: string; min: number }
         nextReward?: { label: string; min: number }
         finesList: Array<{ nickname: string; amount: number }>
+        /** Sprint final (17 → 31/12/2026) : euros déjà effacés, retirés du total et de la liste. */
+        sprintErasedEur?: number
     }
+    /** Sprint final : message + progression du joueur (null hors du 17-31 ou pour qui n'encode pas). */
+    sprint?: SprintInfo | null
     sallyUp: {
         enabledForSelectedDate: boolean
         sallyDate?: string | null // le dernier jour du mois tant qu'il est encodable (visible toute la fenêtre), sinon null
@@ -813,6 +818,9 @@ export default function ChallengeDashboard() {
 
                 {/* Green Friday (04/12/2026) : le Dieu Spaghetti propose le buy-out à 5 € ; invisible les autres jours. */}
                 <GreenFridayBuyout onPaid={() => fetchData(selectedDate)} />
+
+                {/* Sprint final (17 → 31/12/2026) : quota rempli = 10 € de moins sur la cagnotte ; invisible les autres jours. */}
+                <SprintFinalBanner sprint={data.sprint} />
 
                 {/* Calendrier de l'Avent (décembre 2026) : se masque tout seul hors décembre. */}
                 <AdventCalendar currentUserId={myId} onRepsEncoded={onAdventReps} onWheel={setWheelEffect} />

@@ -14,6 +14,11 @@ export default function CagnotteSection({ data }: CagnotteSectionProps) {
                 <div className="absolute inset-0 bg-gradient-to-br from-blue-600/30 via-transparent to-transparent"></div>
                 <p className="relative z-10 text-blue-400 font-black text-[10px] uppercase tracking-[0.4em] mb-4">Cagnotte des Amendes 💸</p>
                 <p className="relative z-10 text-7xl font-black text-white italic tracking-tighter">{data?.cagnotte?.potEur ?? 0}€</p>
+                {(data?.cagnotte?.sprintErasedEur ?? 0) > 0 && (
+                    <p className="relative z-10 mt-3 text-amber-300 font-black text-[11px] uppercase tracking-widest">
+                        🏁 Sprint final : {data.cagnotte.sprintErasedEur} € déjà effacés
+                    </p>
+                )}
 
                 <div className="relative z-10 mt-8 pt-8 border-t border-white/10">
                     <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-4">🎁 ON PEUT S'OFFRIR...</h4>

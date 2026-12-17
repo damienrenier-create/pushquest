@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
 import { getTodayISO } from "@/lib/challenge"
+import { sprintFor } from "@/lib/sprint/finalSprint"
 
 export const dynamic = "force-dynamic"
 
@@ -83,6 +84,11 @@ export async function GET(
         const { getUserSummaries } = require("@/lib/badges");
         const summary = getUserSummaries([user], [])[0];
 
+        // Amendes dues = TOUTES ses amendes non payées (la liste affichée n'en montre que 20), moins ce que le Sprint
+        //   final (17 → 31/12/2026) a effacé : le même chiffre que dans l'onglet Cagnotte.
+        const unpaidFines = await prisma.fineRecord.findMany({ where: { userId: user.id, status: "unpaid" }, select: { date: true, amountEur: true, status: true } })
+        const sprint = sprintFor(user, user.sets || [], [], unpaidFines, getTodayISO())
+
         return NextResponse.json({
             id: (user as any).id,
             nickname: (user as any).nickname,
@@ -92,6 +98,8 @@ export async function GET(
             badges: (user as any).badges,
             status: (user as any).statuses[0] || null,
             currentPerfectStreak: summary?.currentPerfectStreak || 0,
+            finesDueEur: sprint.dueEur,
+            sprintErasedEur: sprint.erasedEur,
             fines: (user as any).fines.map((f: any) => ({
                 id: f.id,
                 amountEur: f.amountEur,
