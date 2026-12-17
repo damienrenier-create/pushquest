@@ -3,14 +3,15 @@ import { welcomeOutro, welcomeScript } from "./welcomeIntro"
 
 // Même liste que funWording.test.ts : un joueur fun ne lit jamais ces mots.
 const NOT_FOR_FUN = /pompe|squat|quota|séance|sueur|transpir|workout|vraie vie|encod|(?<!\p{L})reps?(?!\p{L})/iu
-const W = { firstName: "Emilie", host: "Sartay" }
+const W = { firstName: "Emilie", host: "Le Père Noël" }
 
 describe("Intro d'un lien personnel (cadeau de Sartay à Emilie, 17/12/2026)", () => {
     const all = [...welcomeScript(W), ...welcomeOutro(W, "Feuillichot")]
 
     it("dit son prénom et qui lui offre l'accès", () => {
         expect(welcomeScript(W)[0].text).toContain("EMILIE")
-        expect(welcomeScript(W)[0].text).toContain("Sartay")
+        expect(welcomeScript(W)[0].text).toContain("Le Père Noël M'a soufflé ton nom")
+        expect(welcomeScript(W)[0].text).not.toContain("Sartay")
         expect(welcomeOutro(W, "Feuillichot")[0].text).toContain("Feuillichot")
         expect(welcomeOutro(W, "Feuillichot").at(-1)!.text).toContain("Emilie")
     })

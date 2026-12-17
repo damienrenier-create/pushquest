@@ -15,7 +15,7 @@
 
 import prisma from "@/lib/prisma"
 import { getTodayISO } from "@/lib/challenge"
-import { isoWeekKey, pickCandidate, MIRROR_GIFT_ENERGY } from "../data/ambientNews"
+import { isoWeekKey, pickCandidate, MIRROR_GIFT_ENERGY, mirrorNewsAllowed, parisDayISO } from "../data/ambientNews"
 
 interface Candidate { userId: string; nickname: string }
 
@@ -95,8 +95,10 @@ export async function generateAmbientNews(userId: string): Promise<{ league: str
         }
     } catch { /* best-effort : pas d'annonce, connexion intacte */ }
 
-    // ── REFLET BATTU — 1×/jour ──
+    // ── REFLET BATTU — 1×/jour, jamais le jour de l'inscription ni le lendemain (data/ambientNews) ──
     try {
+        const me = await prisma.user.findUnique({ where: { id: userId }, select: { createdAt: true } })
+        if (!me || !mirrorNewsAllowed(parisDayISO(me.createdAt), getTodayISO())) return out
         const pool = await mirrorCandidates(userId)
         const pick = pickCandidate(pool)
         if (pick && await claimSlot(userId, "ambientMirrorDay", getTodayISO())) {

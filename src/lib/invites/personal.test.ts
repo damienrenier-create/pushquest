@@ -3,18 +3,18 @@ import { FUN_INVITE_CODE, PERSONAL_INVITE_PREFIX, isFunInviteLink, isPersonalInv
 import { PERSONAL_INVITES, personalInviteOf } from "./personal"
 
 describe("Liens d'inscription personnels", () => {
-    it("le lien d'Emilie : mode fun, son prénom, offert par Sartay", () => {
+    it("le lien d'Emilie : mode fun, son prénom, offert par le Père Noël", () => {
         const code = Object.keys(PERSONAL_INVITES).find((k) => PERSONAL_INVITES[k].firstName === "Emilie")!
         expect(code).toMatch(/^nexus-perso-emilie-[a-z0-9]{5}$/)
-        expect(personalInviteOf(code)).toEqual({ firstName: "Emilie", host: "Sartay" })
+        expect(personalInviteOf(code)).toEqual({ firstName: "Emilie", host: "Le Père Noël" })
         expect(isPersonalInviteLink(code)).toBe(true)
         expect(isFunInviteLink(code)).toBe(true)
     })
 
-    it("le lien de Cassandra : mode fun, son prénom, offert par Sartay, distinct de celui d'Emilie", () => {
+    it("le lien de Cassandra : mode fun, son prénom, offert par le Père Noël, distinct de celui d'Emilie", () => {
         const code = Object.keys(PERSONAL_INVITES).find((k) => PERSONAL_INVITES[k].firstName === "Cassandra")!
         expect(code).toMatch(/^nexus-perso-cassandra-[a-z0-9]{5}$/)
-        expect(personalInviteOf(code)).toEqual({ firstName: "Cassandra", host: "Sartay" })
+        expect(personalInviteOf(code)).toEqual({ firstName: "Cassandra", host: "Le Père Noël" })
         expect(isFunInviteLink(code)).toBe(true)
         expect(personalInviteOf("nexus-perso-cassandra")).toBeNull()
     })

@@ -37,6 +37,29 @@ export function slotIsOpen(lastServed: string | null | undefined, now: PeriodKey
     return !lastServed || lastServed !== now
 }
 
+/** REFLET BATTU — délai de grâce d'un NOUVEAU compte, en jours de calendrier (Paris) depuis l'inscription.
+ *  Sartay, 17/12/2026 : « ne dis pas, lors des 2 premières connexions qu'elles se sont fait battre la nuit alors que
+ *  c'est impossible » (Cassandra a reçu le rêve « as-tu bien dormi cette nuit ? … te battre en duel » 3 s après son
+ *  inscription). Rien le jour de l'inscription ni le lendemain : son reflet n'a pas encore passé une nuit dans le Nexus.
+ *  Le créneau du jour n'est PAS consommé pendant la grâce. Les VRAIES défaites de reflet ne sont pas concernées. */
+export const MIRROR_NEWS_GRACE_DAYS = 2
+
+/** Jour de calendrier de Paris (« 2026-12-17 ») d'un instant. */
+export function parisDayISO(d: Date): string {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d)
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ""
+    return `${get("year")}-${get("month")}-${get("day")}`
+}
+
+/** Un compte inscrit le `signupDay` peut-il, le `today`, apprendre que son reflet « s'est fait battre cette nuit » ? */
+export function mirrorNewsAllowed(signupDay: string, today: string): boolean {
+    const n = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso)
+        ? Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86_400_000
+        : NaN
+    const days = n(today) - n(signupDay)
+    return Number.isFinite(days) && days >= MIRROR_NEWS_GRACE_DAYS
+}
+
 /** Tire un candidat au hasard. Vivier vide → null (on n'annonce RIEN plutôt que d'inventer un pseudo). */
 export function pickCandidate<T>(pool: readonly T[], rng: () => number = Math.random): T | null {
     if (pool.length === 0) return null

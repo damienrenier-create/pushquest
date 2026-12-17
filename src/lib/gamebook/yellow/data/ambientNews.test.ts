@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isoWeekKey, slotIsOpen, pickCandidate, MIRROR_GIFT_ENERGY } from "./ambientNews"
+import { isoWeekKey, slotIsOpen, pickCandidate, MIRROR_GIFT_ENERGY, MIRROR_NEWS_GRACE_DAYS, mirrorNewsAllowed, parisDayISO } from "./ambientNews"
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════
 // ACTUALITÉS DU NEXUS — les deux garde-fous qui comptent
@@ -84,5 +84,26 @@ describe("tirage du candidat", () => {
 describe("montant du cadeau de reflet", () => {
     it("reste aligné sur la consolation réelle (30⚡)", () => {
         expect(MIRROR_GIFT_ENERGY).toBe(30)
+    })
+})
+
+describe("reflet battu : pas de faux duel perdu les 2 premiers jours d'un compte (Sartay, 17/12/2026)", () => {
+    it("ni le jour de l'inscription, ni le lendemain ; dès le surlendemain, oui", () => {
+        expect(MIRROR_NEWS_GRACE_DAYS).toBe(2)
+        expect(mirrorNewsAllowed("2026-12-17", "2026-12-17")).toBe(false)
+        expect(mirrorNewsAllowed("2026-12-17", "2026-12-18")).toBe(false)
+        expect(mirrorNewsAllowed("2026-12-17", "2026-12-19")).toBe(true)
+        expect(mirrorNewsAllowed("2026-12-30", "2027-01-01")).toBe(true)
+        expect(mirrorNewsAllowed("2025-03-01", "2026-12-17")).toBe(true)
+    })
+
+    it("une date illisible ne déclenche rien", () => {
+        expect(mirrorNewsAllowed("", "2026-12-17")).toBe(false)
+    })
+
+    it("le jour de l'inscription se lit à l'heure de Paris", () => {
+        expect(parisDayISO(new Date("2026-12-17T17:26:15.601Z"))).toBe("2026-12-17") // Cassandra, 18 h 26 à Paris
+        expect(parisDayISO(new Date("2026-12-17T23:30:00Z"))).toBe("2026-12-18")     // 0 h 30 à Paris
+        expect(parisDayISO(new Date("2026-07-01T22:30:00Z"))).toBe("2026-07-02")     // heure d'été
     })
 })

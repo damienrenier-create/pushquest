@@ -14,14 +14,17 @@ import { PERSONAL_INVITE_PREFIX } from "./inviteLinks"
 export type PersonalInvite = {
     /** Le prénom dit dans l'intro. */
     firstName: string
-    /** Qui offre l'accès, tel que la personne le connaît. */
+    /** Qui offre l'accès, tel qu'on le dit à la personne (début de phrase : « Le Père Noël t'offre une place… »). */
     host: string
 }
 
+// Sartay, 17/12/2026 : « Emilie et cassandra ne savent pas qui est sartay. parle plutot du père Noel. »
+const SANTA = "Le Père Noël"
+
 export const PERSONAL_INVITES: Record<string, PersonalInvite> = {
-    "nexus-perso-emilie-us6nu": { firstName: "Emilie", host: "Sartay" },
+    "nexus-perso-emilie-us6nu": { firstName: "Emilie", host: SANTA },
     // Sartay, 17/12/2026 : « crée un seconde QR code pour cassandra »
-    "nexus-perso-cassandra-7tp9y": { firstName: "Cassandra", host: "Sartay" },
+    "nexus-perso-cassandra-7tp9y": { firstName: "Cassandra", host: SANTA },
 }
 
 export function personalInviteOf(code: unknown): PersonalInvite | null {
