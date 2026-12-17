@@ -20,6 +20,8 @@ export type PersonalInvite = {
 
 export const PERSONAL_INVITES: Record<string, PersonalInvite> = {
     "nexus-perso-emilie-us6nu": { firstName: "Emilie", host: "Sartay" },
+    // Sartay, 17/12/2026 : « crée un seconde QR code pour cassandra »
+    "nexus-perso-cassandra-7tp9y": { firstName: "Cassandra", host: "Sartay" },
 }
 
 export function personalInviteOf(code: unknown): PersonalInvite | null {
