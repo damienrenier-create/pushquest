@@ -9,6 +9,7 @@ import prisma from "@/lib/prisma"
 import { isNexusYellowEnabled } from "@/lib/gamebook/yellow/featureFlag"
 import { isCreatorAccount } from "@/lib/gamebook/creator"
 import { notFound } from "next/navigation"
+import { personalInviteOf } from "@/lib/invites/personal"
 import YellowDevClient from "./YellowDevClient"
 
 export const dynamic = "force-dynamic"
@@ -30,6 +31,15 @@ export default async function YellowDevPage() {
             if (u?.gameMode) gameMode = u.gameMode
         } catch { /* champ absent (avant db:push) → normal */ }
     }
+    // LIEN PERSONNEL (src/lib/invites/personal.ts) : le compte créé avec → intro courte à son prénom (mode fun seulement).
+    let welcome: { firstName: string; host: string } | null = null
+    if (userId && gameMode === "fun") {
+        try {
+            const use = await prisma.personalInviteUse.findUnique({ where: { userId }, select: { code: true } })
+            const invite = personalInviteOf(use?.code)
+            if (invite) welcome = { firstName: invite.firstName, host: invite.host }
+        } catch { /* table absente → intro de tout le monde */ }
+    }
 
-    return <YellowDevClient userId={userId ?? ""} isCreator={isCreator} nickname={nickname} gameMode={gameMode} />
+    return <YellowDevClient userId={userId ?? ""} isCreator={isCreator} nickname={nickname} gameMode={gameMode} welcome={welcome} />
 }

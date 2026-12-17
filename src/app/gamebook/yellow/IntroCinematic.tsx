@@ -9,6 +9,8 @@
 import { useState } from "react"
 import { getSpecies } from "@/lib/gamebook/yellow/data/species"
 import { getGameMode } from "@/lib/gamebook/yellow/store/playerStore"
+// Lien personnel (src/lib/invites/personal.ts) : intro courte au prénom, en mode fun.
+import { welcomeOutro, welcomeScript, type IntroWelcome } from "@/lib/gamebook/yellow/data/welcomeIntro"
 
 const npc = (id: string) => `/yellow/sprites/npc/${id}.png`
 
@@ -52,21 +54,21 @@ const SCRIPT_FUN: Line[] = (() => {
 })()
 const outroFun = (name: string): Line[] => outro(name).map((l, k) =>
     k === 2 ? { ...l, text: "Et que tes défis soient glorieux. Va — l'aventure t'attend ! ✦" } : l)
-
 function Portrait({ src, fallback }: { src: string; fallback: string }) {
     const [err, setErr] = useState(false)
     if (err) return <div style={S.portraitGlyph}>{fallback}</div>
     return <img src={src} alt="" onError={() => setErr(true)} style={S.portraitImg} />
 }
 
-export default function IntroCinematic({ onComplete }: { onComplete: (starterId: string) => void }) {
+export default function IntroCinematic({ onComplete, welcome = null }: { onComplete: (starterId: string) => void; welcome?: IntroWelcome | null }) {
     const [phase, setPhase] = useState<"intro" | "choose" | "outro">("intro")
     const [i, setI] = useState(0)
     const [chosen, setChosen] = useState<string | null>(null)
 
     const fun = getGameMode() === "fun"
-    const script = fun ? SCRIPT_FUN : SCRIPT
-    const outroLines = fun ? outroFun : outro
+    const personal = fun && welcome ? welcome : null
+    const script = personal ? welcomeScript(personal) : fun ? SCRIPT_FUN : SCRIPT
+    const outroLines = personal ? (name: string) => welcomeOutro(personal, name) : fun ? outroFun : outro
 
     const advanceIntro = () => { if (i + 1 < script.length) setI(i + 1); else setPhase("choose") }
     const pick = (id: string) => { setChosen(id); setI(0); setPhase("outro") }

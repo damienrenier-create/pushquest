@@ -1,9 +1,12 @@
 "use client"
 
-import { useState, Suspense } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { signIn } from "next-auth/react"
 import Link from "next/link"
+import { isFunInviteLink, isPersonalInviteLink } from "@/lib/invites/inviteLinks"
+
+type Welcome = { firstName: string; host: string; used: boolean }
 
 function RegisterForm() {
     const router = useRouter()
@@ -13,7 +16,9 @@ function RegisterForm() {
     const invite = searchParams.get("invite") || ""
     // Lien "AMIS SIMPLIFIÉ" (nexus-fun-2026) : mode "fun" FORCÉ côté serveur (10000⚡ + 10 Nexus-Ball) + interface
     //   muscu allégée → on masque le sélecteur de mode ici (le serveur ignore ce que le client enverrait de toute façon).
-    const isFunInvite = invite === "nexus-fun-2026"
+    //   Les liens PERSONNELS (nexus-perso-…, src/lib/invites/personal.ts) sont des liens fun pour une seule personne.
+    const isFunInvite = isFunInviteLink(invite)
+    const isPersonal = isPersonalInviteLink(invite)
     // PARRAINAGE /register?parrain=<pseudo> → le pseudo du parrain (contexte invité + choix du mode de jeu).
     const parrain = searchParams.get("parrain") || ""
     const referral = !!(parrain || invite)
@@ -23,6 +28,32 @@ function RegisterForm() {
         email: "",
         code: "",
     })
+    // Lien personnel : prénom accueilli, qui offre l'accès, lien déjà utilisé ? (null = pas encore su ou lien inconnu)
+    const [welcome, setWelcome] = useState<Welcome | null>(null)
+    const [welcomeChecked, setWelcomeChecked] = useState(false)
+
+    useEffect(() => {
+        // Lien fun ou personnel : l'onglet ne parle pas de pompes.
+        if (isFunInvite) document.title = "Nexus Jaune Éclair"
+    }, [isFunInvite])
+
+    useEffect(() => {
+        if (!isPersonal) return
+        let cancelled = false
+        fetch(`/api/invite/personal?code=${encodeURIComponent(invite)}`)
+            .then(async (res) => (res.ok ? ((await res.json()) as Welcome) : null))
+            .catch(() => null)
+            .then((w) => {
+                if (cancelled) return
+                setWelcome(w)
+                setWelcomeChecked(true)
+                if (w && !w.used) setFormData((f) => (f.nickname ? f : { ...f, nickname: w.firstName }))
+            })
+        return () => { cancelled = true }
+    }, [isPersonal, invite])
+
+    // Lien personnel inconnu ou déjà utilisé : pas de formulaire (sinon on créerait un compte hors mode fun).
+    const personalBlocked = isPersonal && (!welcomeChecked || !welcome || welcome.used)
     const [gameMode, setGameMode] = useState<"normal" | "easy" | "debutant">("normal")
     const [error, setError] = useState("")
     const [loading, setLoading] = useState(false)
@@ -76,6 +107,29 @@ function RegisterForm() {
         <div className="flex min-h-screen items-center justify-center p-4 bg-gray-50">
             <div className="w-full max-w-md bg-white rounded-2xl shadow-xl overflow-hidden">
                 <div className="p-8">
+                    {isPersonal ? (
+                        <div className="text-center mb-8">
+                            <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent mb-2">
+                                {welcome ? `Bienvenue, ${welcome.firstName} !` : "Bienvenue !"}
+                            </h1>
+                            {welcome && !welcome.used && (
+                                <>
+                                    <p className="text-gray-500">{welcome.host} t&apos;offre une place dans le Nexus Jaune Éclair.</p>
+                                    <p className="mt-3 inline-block bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full px-3 py-1 text-xs font-semibold">
+                                        🎁 10 000⚡ et 10 Nexus-Balls offerts pour bien démarrer
+                                    </p>
+                                </>
+                            )}
+                            {welcome?.used && (
+                                <p className="mt-3 text-gray-600 text-sm">
+                                    Ce lien a déjà servi. Si c&apos;est toi, connecte-toi avec ton pseudo et ton code.
+                                </p>
+                            )}
+                            {welcomeChecked && !welcome && (
+                                <p className="mt-3 text-gray-600 text-sm">Ce lien n&apos;est pas valide. Vérifie que tu l&apos;as recopié en entier.</p>
+                            )}
+                        </div>
+                    ) : (
                     <div className="text-center mb-8">
                         <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent mb-2">
                             Rejoindre l'équipe
@@ -95,7 +149,9 @@ function RegisterForm() {
                             </p>
                         ) : null}
                     </div>
+                    )}
 
+                    {!personalBlocked && (
                     <form onSubmit={handleSubmit} className="space-y-5">
                         {error && (
                             <div className="bg-red-50 text-red-500 p-4 rounded-xl text-sm font-medium border border-red-100">
@@ -167,6 +223,7 @@ function RegisterForm() {
                             {loading ? "Création en cours..." : "S'inscrire"}
                         </button>
                     </form>
+                    )}
 
                     <p className="text-center text-sm text-gray-500 mt-8">
                         Déjà un compte ?{" "}

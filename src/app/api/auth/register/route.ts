@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
 import { hash } from "bcryptjs"
+import { personalInviteOf } from "@/lib/invites/personal"
 
 export const dynamic = "force-dynamic"
 
@@ -17,7 +18,10 @@ export async function POST(req: Request) {
         //   (10 000⚡ + 10 Nexus-Ball au départ, reps encodés simplement) → interface muscu allégée. Sert à
         //   amener des potes sans la barrière muscu. N'affecte PAS le lien invité classique ci-dessus.
         const FUN_INVITE_CODE = process.env.FUN_INVITE_CODE || "nexus-fun-2026"
-        const isFunInvite = typeof invite === "string" && invite === FUN_INVITE_CODE
+        // LIEN PERSONNEL (src/lib/invites/personal.ts, ex. Emilie) : tout pareil que le lien fun, mais pour UNE personne
+        //   (une seule inscription) et avec une intro à son prénom dans le Nexus.
+        const personal = personalInviteOf(invite)
+        const isFunInvite = typeof invite === "string" && (invite === FUN_INVITE_CODE || personal !== null)
 
         // PARRAINAGE : /register?parrain=<pseudo> → le pseudo identifie le PARRAIN. Le filleul est un compte invité.
         let sponsorId: string | null = null
@@ -45,6 +49,17 @@ export async function POST(req: Request) {
                 { message: "Le code doit faire au moins 3 caractères." },
                 { status: 400 }
             )
+        }
+
+        // Lien personnel déjà utilisé : refusé avant toute autre vérification (aucun compte créé).
+        if (personal) {
+            const used = await prisma.personalInviteUse.findUnique({ where: { code: invite }, select: { code: true } })
+            if (used) {
+                return NextResponse.json(
+                    { message: "Ce lien a déjà servi. Si c'est toi, connecte-toi avec ton pseudo et ton code." },
+                    { status: 400 }
+                )
+            }
         }
 
         // Check if user exists by email
@@ -89,6 +104,16 @@ export async function POST(req: Request) {
                 nickname: true,
             }
         })
+
+        // Le compte est créé exactement comme avant ; on note ensuite quel lien personnel il a utilisé. Si cette note
+        //   échoue (lien utilisé au même instant), le compte reste un compte fun normal, avec l'intro de tout le monde.
+        if (personal) {
+            try {
+                await prisma.personalInviteUse.create({ data: { code: invite, userId: user.id } })
+            } catch (e) {
+                console.error("[personal-invite] utilisation non notée", e)
+            }
+        }
 
         return NextResponse.json({ user, message: "Utilisateur créé avec succès" }, { status: 201 })
     } catch (error) {

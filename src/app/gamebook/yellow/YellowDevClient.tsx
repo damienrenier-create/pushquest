@@ -48,6 +48,7 @@ import DexWishModal from "./DexWishModal"
 import GeniePanel from "./GeniePanel"
 import DexEntryScreen from "./battle/DexEntryScreen"
 import IntroCinematic from "./IntroCinematic"
+import type { IntroWelcome } from "@/lib/gamebook/yellow/data/welcomeIntro"
 import Run3IntroCinematic from "./Run3IntroCinematic"
 import GuidePanel from "./GuidePanel"
 import ArenaInfoPanel from "./ArenaInfoPanel"
@@ -315,8 +316,10 @@ function replayHomeLabel(world: string | null | undefined, fusion: boolean): str
     return world === "ngplus" ? "ton run 2" : world === "run3" ? "ton run 3" : fusion ? "ton run fusion" : "ton vrai monde"
 }
 
-export default function YellowDevClient({ userId = "", isCreator = false, nickname = "", gameMode = "normal" }: { userId?: string; isCreator?: boolean; nickname?: string; gameMode?: string }) {
+export default function YellowDevClient({ userId = "", isCreator = false, nickname = "", gameMode = "normal", welcome = null }: { userId?: string; isCreator?: boolean; nickname?: string; gameMode?: string; welcome?: IntroWelcome | null }) {
     const move = useGameStore((s) => s.move)
+    // MODE FUN : l'onglet du navigateur ne dit pas « Pompes entre potes ».
+    useEffect(() => { if (gameMode === "fun") document.title = "Nexus Jaune Éclair" }, [gameMode])
     const activateRepel = useGameStore((s) => s.activateRepel)
     const repelSteps = useGameStore((s) => s.repelSteps) // REPOUSSE : pas restants (HUD + garde anti-double)
     const activateTorch = useGameStore((s) => s.activateTorch)
@@ -2400,7 +2403,8 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
         setShowIntro(false)
         persistYellowSave()
         // MODE FUN — le Dieu Spaghetti INTRODUIT les HAUTS FAITS (points + médailles de rapidité) et lance le défi du STARTER.
-        if (getGameMode() === "fun") {
+        //   Lien personnel (welcome) : son intro courte l'a déjà dit → rien de plus.
+        if (getGameMode() === "fun" && !welcome) {
             showDialogue("y_dome_spaghetti", "DIEU SPAGHETTI", [
                 "« Une dernière chose, mortel ! Chaque exploit ici te vaudra un HAUT FAIT — un trophée qui rapporte des POINTS. Plus c'est dur, plus ça paie. »",
                 "« Et sois le PLUS RAPIDE de tes amis à décrocher un haut fait : tu rafles la MÉDAILLE D'OR — et encore plus de points ! »",
@@ -2758,7 +2762,7 @@ export default function YellowDevClient({ userId = "", isCreator = false, nickna
 
     return (
         <div style={pageStyle}>
-            {showIntro && <IntroCinematic onComplete={onIntroComplete} />}
+            {showIntro && <IntroCinematic onComplete={onIntroComplete} welcome={welcome} />}
 
             {/* NG+ — HUD « fenêtre d'abandon » : décompte visible des combats restants avant d'être ENGAGÉ. */}
             {activeWorld === "ngplus" && player.ngplusBattles <= NGPLUS_ABANDON_LIMIT && !battle && !showIntro && (

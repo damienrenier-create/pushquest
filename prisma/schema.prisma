@@ -42,6 +42,7 @@ model User {
   specialWorkoutEntries SpecialWorkoutEntry[]
   adventChecks          AdventCheck[]
   adventWheels          AdventWheel[]
+  personalInviteUse     PersonalInviteUse?
   betsCreated            Bet[]            @relation("BetsCreated")
   betsTargeted           Bet[]            @relation("BetsTargeted")
   betEntries             BetEntry[]
@@ -759,6 +760,15 @@ model AdventWheel {
 
   @@unique([userId, date])
   @@index([date])
+}
+
+// Lien d'inscription PERSONNEL (src/lib/invites/personal.ts, ex. le cadeau de Sartay à Emilie) : quel compte l'a utilisé.
+//   Une ligne par lien : le lien ne sert qu'une fois. Le Nexus y lit le prénom pour l'intro personnalisée.
+model PersonalInviteUse {
+  code      String   @id
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
 }
 
 // ─── SYSTÈME DE PARIS ────────────────────────────────────────────────────────────────────

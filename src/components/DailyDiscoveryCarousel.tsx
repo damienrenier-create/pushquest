@@ -4,13 +4,14 @@ import React, { useState, useEffect } from "react";
 import { X, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { dailyCarousels, specialCarousels, DailyCarouselSlide, SpecialCarousel } from "@/config/dailyCarousels";
+import { isFunInviteLink } from "@/lib/invites/inviteLinks";
 
 const LS_KEY_PREFIX = "pushquest_daily_seen_";
 
-/** Page d'inscription du lien « amis simplifié » (mode fun) — même code que la page register. */
+/** Page d'inscription d'un lien fun (« amis simplifié » ou lien personnel) — même test que la page register. */
 function isFunSignupPage(): boolean {
     if (typeof window === "undefined") return false;
-    return window.location.pathname.startsWith("/register") && new URLSearchParams(window.location.search).get("invite") === "nexus-fun-2026";
+    return window.location.pathname.startsWith("/register") && isFunInviteLink(new URLSearchParams(window.location.search).get("invite"));
 }
 
 /** Un carrousel reste-t-il à montrer (spécial pas encore vu, ou carrousel du jour en période) ? Lecture seule. */
